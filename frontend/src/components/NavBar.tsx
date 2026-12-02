@@ -309,13 +309,13 @@ export function NavBar() {
     <header ref={headerRef} className="sticky top-0 z-30 border-b border-[color:var(--brand-sand)] bg-[rgba(247,244,234,0.92)] backdrop-blur">
       <div className="mx-auto max-w-6xl px-4">
         <div className="flex h-16 items-stretch gap-4">
-          {/* The brand may shrink, cutting the descriptor short, so the menu button stays on screen. */}
+          {/* The brand may shrink, wrapping the description to two lines, so the menu button stays on screen. */}
           <Link to="/" className="flex min-w-0 items-center gap-2.5 self-center rounded-xl">
             <BrandMark className="h-9 w-9 shrink-0" decorative />
             <span className="flex min-w-0 flex-col">
               <span className="whitespace-nowrap text-lg font-semibold leading-tight tracking-tight text-[color:var(--brand-ink)]">{portalName}</span>
               <span className="sr-only"> — </span>
-              <span className="truncate text-[11px] font-medium leading-tight text-[color:rgba(36,54,77,0.72)]">{portalDescriptorByLocale[locale]}</span>
+              <span className="line-clamp-2 text-[11px] font-medium leading-tight text-[color:rgba(36,54,77,0.72)]">{portalDescriptorByLocale[locale]}</span>
             </span>
           </Link>
           {devModeEnabled ? (

@@ -1,5 +1,7 @@
 import { useId } from 'react';
 
+import { portalName } from '../lib/portalName';
+
 type BrandMarkProps = {
   className?: string;
   decorative?: boolean;
@@ -14,7 +16,7 @@ export function BrandMark({ className, decorative = false }: BrandMarkProps) {
       className={className}
       role={decorative ? undefined : 'img'}
       aria-hidden={decorative || undefined}
-      aria-label={decorative ? undefined : 'São Irineu'}
+      aria-label={decorative ? undefined : portalName}
       focusable="false"
     >
       <defs>

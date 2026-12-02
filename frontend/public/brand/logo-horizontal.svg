@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 128" role="img" aria-label="São Irineu logo">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 128" role="img" aria-label="Portal Integração ICEFLU logo">
   <defs>
     <clipPath id="logo-horizontal-frame">
       <rect x="19" y="19" width="90" height="90" rx="25" />
@@ -16,7 +16,7 @@
     <path d="M64 22v22M55.5 28h17M52 35h24" fill="none" stroke="#2a628f" stroke-linecap="round" stroke-width="4.5" />
   </g>
   <rect x="17.5" y="17.5" width="93" height="93" rx="26.5" fill="none" stroke="#d7ceb8" stroke-width="3" />
-  <text x="138" y="58" fill="#24364d" font-family="Georgia, 'Times New Roman', serif" font-size="34" font-weight="700">São Irineu</text>
+  <text x="138" y="58" fill="#24364d" font-family="Georgia, 'Times New Roman', serif" font-size="24" font-weight="700">Portal Integração ICEFLU</text>
   <text x="138" y="84" fill="#2a628f" font-family="Arial, sans-serif" font-size="12" font-weight="700" letter-spacing="3.2">SANTO DAIME PALETTE</text>
   <path d="M138 98h132" fill="none" stroke="#e8c24c" stroke-linecap="round" stroke-width="4" />
 </svg>

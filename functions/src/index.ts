@@ -340,12 +340,18 @@ async function loadNotificationRecipients() {
   return Array.from(emails);
 }
 
+// The portal's name, the same in every language, and its Italian description; the frontend
+// keeps both in frontend/src/lib/portalName.ts.
+const PORTAL_NAME = 'Portal Integração ICEFLU';
+const PORTAL_DESCRIPTION_IT = 'Portale di integrazione delle chiese del Santo Daime in Europa';
+
 function buildVerificationEmailText(link: string): string {
   return [
-    'São Irineu — portale integrazione ICEFLU',
+    PORTAL_NAME,
+    PORTAL_DESCRIPTION_IT,
     '',
     '────────────────────────────────',
-    'Benvenuto/a su São Irineu!',
+    `Benvenuto/a nel ${PORTAL_NAME}!`,
     '',
     'Clicca sul link qui sotto per confermare il tuo indirizzo email e attivare il tuo account:',
     link,
@@ -353,7 +359,7 @@ function buildVerificationEmailText(link: string): string {
     'Se non hai creato questo account, puoi ignorare questa email.',
     '',
     '────────────────────────────────',
-    'Bem-vindo/a ao São Irineu!',
+    `Bem-vindo/a ao ${PORTAL_NAME}!`,
     '',
     'Clique no link abaixo para confirmar o seu endereço de e-mail e activar a sua conta:',
     link,
@@ -361,7 +367,7 @@ function buildVerificationEmailText(link: string): string {
     'Se não criou esta conta, pode ignorar este e-mail.',
     '',
     '────────────────────────────────',
-    '¡Bienvenido/a a São Irineu!',
+    `¡Bienvenido/a al ${PORTAL_NAME}!`,
     '',
     'Haz clic en el enlace a continuación para confirmar tu dirección de correo electrónico y activar tu cuenta:',
     link,
@@ -369,7 +375,7 @@ function buildVerificationEmailText(link: string): string {
     'Si no creaste esta cuenta, puedes ignorar este correo.',
     '',
     '────────────────────────────────',
-    'Welcome to São Irineu!',
+    `Welcome to ${PORTAL_NAME}!`,
     '',
     'Click the link below to confirm your email address and activate your account:',
     link,
@@ -406,14 +412,15 @@ function profileDisplayName(data: FirebaseFirestore.DocumentData): string {
 function buildUserApprovedEmailText(name: string, portalUrl: string): string {
   const hi = name ? ` ${name}` : '';
   return [
-    'São Irineu — portale integrazione ICEFLU',
+    PORTAL_NAME,
+    PORTAL_DESCRIPTION_IT,
     '',
     '────────────────────────────────',
     `Ciao${hi},`,
     '',
     'La tua iscrizione a ICEFLU è stata approvata. Il tuo profilo socio è ora attivo. Grazie!',
     '',
-    'Accedi alla piattaforma São Irineu:',
+    `Accedi al ${PORTAL_NAME}:`,
     portalUrl,
     '',
     '────────────────────────────────',
@@ -421,7 +428,7 @@ function buildUserApprovedEmailText(name: string, portalUrl: string): string {
     '',
     'A sua inscrição no ICEFLU foi aprovada. O seu perfil de associado está agora activo. Obrigado!',
     '',
-    'Aceda à plataforma São Irineu:',
+    `Aceda ao ${PORTAL_NAME}:`,
     portalUrl,
     '',
     '────────────────────────────────',
@@ -429,7 +436,7 @@ function buildUserApprovedEmailText(name: string, portalUrl: string): string {
     '',
     'Su inscripción en ICEFLU ha sido aprobada. Su perfil de socio ya está activo. ¡Gracias!',
     '',
-    'Acceda a la plataforma São Irineu:',
+    `Acceda al ${PORTAL_NAME}:`,
     portalUrl,
     '',
     '────────────────────────────────',
@@ -437,7 +444,7 @@ function buildUserApprovedEmailText(name: string, portalUrl: string): string {
     '',
     'Your ICEFLU membership has been approved. Your member profile is now active. Thank you!',
     '',
-    'Access the São Irineu platform:',
+    `Sign in to ${PORTAL_NAME}:`,
     portalUrl,
   ].join('\n');
 }
@@ -446,7 +453,8 @@ function buildUserNeedsInfoEmailText(name: string, note: string, profileUrl: str
   const hi = name ? ` ${name}` : '';
   const noteBlock = (label: string) => (note ? ['', `${label}: ${note}`] : []);
   return [
-    'São Irineu — portale integrazione ICEFLU',
+    PORTAL_NAME,
+    PORTAL_DESCRIPTION_IT,
     '',
     '────────────────────────────────',
     `Ciao${hi},`,
@@ -508,7 +516,7 @@ export const onUserApprovalDecision = onDocumentWritten(
       await deliverOrQueue(
         {
           to: email,
-          subject: 'Your ICEFLU membership has been approved — São Irineu',
+          subject: `Your ICEFLU membership has been approved — ${PORTAL_NAME}`,
           text: buildUserApprovedEmailText(name, portalUrl),
         },
         { kind: 'user-approved', id: `user-decision-${event.id}`, guard, retryAtOnce: true }
@@ -521,7 +529,7 @@ export const onUserApprovalDecision = onDocumentWritten(
     await deliverOrQueue(
       {
         to: email,
-        subject: 'Your ICEFLU membership needs revision — São Irineu',
+        subject: `Your ICEFLU membership needs revision — ${PORTAL_NAME}`,
         text: buildUserNeedsInfoEmailText(name, note, profileUrl),
       },
       { kind: 'user-needs-info', id: `user-decision-${event.id}`, guard, retryAtOnce: true }
@@ -1290,7 +1298,7 @@ export const sendVerificationEmailCallable = onCall(
     let outcome: QueueOutcome;
     try {
       outcome = await deliverOrQueue(
-        { to: email, subject: 'Confirm your email — São Irineu', text: buildVerificationEmailText(link) },
+        { to: email, subject: `Confirm your email — ${PORTAL_NAME}`, text: buildVerificationEmailText(link) },
         // A second try on the spot while the person waits; after that, the schedule.
         { kind: 'verification', id: `verification-${uid}`, guard: { type: 'emailUnverified', uid }, replace: true, retryAtOnce: true }
       );

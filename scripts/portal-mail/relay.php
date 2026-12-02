@@ -1,6 +1,6 @@
 <?php
 /**
- * São Irineu portal mail relay.
+ * Portal Integração ICEFLU mail relay.
  *
  * Serverplan refuses SMTP from Google's IP ranges (SPauthBL, plus a firewall
  * drop), so Cloud Functions cannot reach mail.santodaime.it directly. This
@@ -22,7 +22,7 @@ const MAX_RECIPIENTS  = 25;
 const RATE_LIMIT_MAX  = 120;      // messages per window
 const RATE_LIMIT_SECS = 3600;
 const MAIL_FROM_ADDR  = 'info@santodaime.it';
-const MAIL_FROM_NAME  = 'São Irineu - ICEFLU Italia';
+const MAIL_FROM_NAME  = 'Portal Integração ICEFLU';
 
 /** State lives outside the document root so the log is never web-readable. */
 function state_dir(): string {
