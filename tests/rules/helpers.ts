@@ -98,9 +98,9 @@ export function workFixture(overrides: Record<string, unknown> = {}) {
     officialCalendar: true,
     attendees: { total: 20, initiated: 12 },
     sacrament: { stockId: 'stock-1', itemId: 'item-1', itemLabel: '2º grau', quantity: 0.5, unit: 'L' },
-    contributions: { collected: 400, venueCost: 100 },
+    contributions: { collected: 400 },
     // The defaults, in force while catalogs/icefluQuota does not exist.
-    icefluQuota: { sharePercent: 50, minimumPerPerson: 25 },
+    icefluQuota: { sharePercent: 50, memberRate: 20, visitorRate: 25 },
     reviewStatus: 'pre-approved',
     ...overrides
   };

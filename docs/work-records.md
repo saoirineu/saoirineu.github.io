@@ -1,14 +1,14 @@
 # Work records ("lavori fatti")
 
-Status (2026-10-23): item 2 of the [2026-09-10 meeting](reunioes/2026-09-10) was deployed on
-2026-09-16. The contributions and calendar changes from the
-[2026-10-20 meeting](reunioes/2026-10-20) are implemented but **not yet deployed** (see
-[Rolling it out](#rolling-it-out)). Item 3 (donations) is documented in [iceflu-donations.md](iceflu-donations.md); the
+Status (2026-12-02): item 2 of the [2026-09-10 meeting](reunioes/2026-09-10) was deployed on
+2026-09-16, the contributions and calendar changes from the
+[2026-10-20 meeting](reunioes/2026-10-20) on 2026-11-08, and the revised quota of the
+December 2026 notes (below) replaces the venue cost and net contributions. Item 3 (donations) is documented in [iceflu-donations.md](iceflu-donations.md); the
 remaining items are listed under [Not implemented](#not-implemented).
 
 Churches record the spiritual works they have already held: date, work type, participants,
-the Daime used, contributions collected and the venue rental. The portal works out the net
-contributions and the share owed to ICEFLU Brazil. The Daime used is taken out of the church's
+the Daime used and the contributions collected. The portal works out the share owed to ICEFLU
+Brazil. The Daime used is taken out of the church's
 stock in the Sacrament ledger automatically.
 
 Field-level schema lives in [firestore-schema.md](firestore-schema.md); this document covers
@@ -52,15 +52,28 @@ before the change were not migrated, so their count is of fardati.
 > visitanti. Lavori -> Lavoro: per ciascun lavoro viene scritto calendario ufficiale / fuori
 > calendario ufficiale; se è fuori, la quota minima è sul numero totale di partecipanti.
 
+The venue cost and net contributions were removed by the December 2026 notes:
+
+> Eliminiamo i campi «Costo di affitto della struttura» e «Contributi netti». La quota
+> percentuale si calcola sul totale dei contributi raccolti. Il valore iniziale resta al 50%, con
+> la possibilità per me di modificarlo. Per la quota minima da riconoscere a ICEFLU Brasil,
+> impostiamo 20 € per membro ICEFLU e 25 € per visitatore. Il portale deve moltiplicare ciascun
+> importo per il relativo numero di partecipanti e sommare i due risultati. [...] La quota dovuta
+> a ICEFLU Brasil resta il maggiore tra la quota percentuale e la quota minima calcolata.
+> Accanto al campo «Membri ICEFLU» aggiungiamo una nota per chiarire che le chiese ICEFLU
+> indicano i membri che versano la mensalità e che le chiese in avvicinamento indicano nello
+> stesso campo il numero dei fardati.
+
 | Spec | Field | Notes |
 | --- | --- | --- |
-| costo di affitto della struttura | `contributions.venueCost` | EUR, required (0 if none) |
-| contributi netti | — | collected − venue cost, **not stored**; negative when the venue cost more |
+| contributi raccolti | `contributions.collected` | EUR, required (0 if none); the only contribution figure |
 | quota per ICEFLU Brasile (percentuale) | `catalogs/icefluQuota.sharePercent` | 50 until an admin changes it; each record keeps a copy in `icefluQuota` |
-| quota per ICEFLU Brasile (in Euro) | — | net × percentage, never below zero, **not stored** |
-| quota minima per ciascun visitatore | `catalogs/icefluQuota.minimumPerPerson` | €25 until an admin changes it; copied like the percentage |
-| quota minima | — | €25 × visitatori, or × all participants outside the official calendar, **not stored** |
+| quota per ICEFLU Brasile (in Euro) | — | collected × percentage, **not stored** |
+| quota minima per membro ICEFLU | `catalogs/icefluQuota.memberRate` | €20 until an admin changes it; copied like the percentage |
+| quota minima per visitatore | `catalogs/icefluQuota.visitorRate` | €25 until an admin changes it; copied like the percentage |
+| quota minima | — | official calendar: members × €20 + visitors × €25; outside it: all participants × €25; **not stored** |
 | calendario ufficiale / fuori | `officialCalendar` | copied from the work type's group when the record is saved |
+| nota accanto a «Membri ICEFLU» | — | under the field: ICEFLU churches count members paying the mensalidade, churches in the process of joining count their fardados |
 
 The church owes the larger of the share and the minimum. The form and each record show what the
 amount was based on.
@@ -86,15 +99,26 @@ checked with the requester):
 5. **One set of rates for every church**, changed only by admins and superadmins (requester,
    2026-10-22). It is a single document, `catalogs/icefluQuota`, edited in
    *Lavori → Quote ICEFLU Brasile*.
-6. **The church owes the larger of the share and the minimum**: the notes call the €25 a
-   "quota minima", read as a floor. *To confirm.*
-7. **The worked-out share replaces the hand-entered quota**, and "incluso feitio" is gone: the
-   notes define the quota as net contributions × percentage. *To confirm.*
+6. **The church owes the larger of the share and the minimum** (confirmed by the December 2026
+   notes).
+7. **The worked-out share replaces the hand-entered quota**, and "incluso feitio" is gone. Since
+   December 2026 the share is taken on everything collected, with no venue cost.
 8. **Official calendar or not comes from the work type's group** in *Tipi di lavoro*
    (*Calendario ufficiale* / *Altri lavori*); "Altro" is always outside it. The record keeps a
    copy, as it does the type's label. *To confirm.*
 9. **A record keeps the rates it was created with**, through later edits too, so changing the
    rates does not rewrite what past works owed.
+
+For the December 2026 notes (requester, 2026-12-02):
+
+10. **The rates stay admin-only**, the note's "per me" notwithstanding.
+11. **Outside the official calendar every participant is charged the visitor rate**, as before;
+    only official-calendar works use members × €20 + visitors × €25.
+12. **Records saved before December 2026 are worked out by the new rules.** They are not
+    rewritten: the app reads their stored `venueCost` as gone and their single
+    `minimumPerPerson` as the visitor rate, with €20 for members (`normalizeIcefluQuota`). Their
+    next save stores that reading, the only rate change the rules allow (`upgradedWorkQuota`);
+    a review alone leaves the old shape in place.
 
 ## How it works
 
@@ -133,9 +157,11 @@ prototype page was replaced.
 enforce, for any writer:
 
 - the record's church, author and creation time cannot change after creation;
-- `initiated ≤ total`; numbers are non-negative and bounded, and the venue cost is required;
-- a new record carries the ICEFLU rates in force (the 2026-10-20 defaults while
-  `catalogs/icefluQuota` does not exist), and nobody can change them afterwards, admins included;
+- `initiated ≤ total`; numbers are non-negative and bounded; contributions are just the amount
+  collected (an old record's `venueCost` may stay as it was, never be written anew);
+- a new record carries the ICEFLU rates in force (50% / €20 / €25 while `catalogs/icefluQuota`
+  does not exist), and nobody can change them afterwards, admins included, except for the
+  one-time upgrade of a pre-December-2026 record described in decision 12;
 - the batch belongs to the named stock, that stock is linked to the record's church, and the
   unit matches the batch (`kg` for gel, `L` otherwise). This check runs only when the Daime
   fields change, so unlinking a stock later does not lock existing records;
@@ -167,20 +193,19 @@ buttons, since the next save of the record would overwrite any change made there
   [pages/works/](../frontend/src/pages/works/)), linked in the nav bar for managers and admins.
   Anyone else who opens it sees a message saying who the page is for.
 - **Record form**: church (preselected when the account manages one church), date, work type,
-  place, hymnal, participants with computed "visitatori", Daime batch with its current balance,
-  quantity, contributions collected and venue rental. Under the work type it says whether the
-  work is in the official calendar. Net contributions and the percentage share are worked out
-  as soon as the two amounts are valid, independently of the participant counts. The percentage
-  and minimum per person stay visible; the minimum is calculated once the work type and relevant
-  counts are entered, and the final amount due is the larger of the share and the minimum. It
+  place, hymnal, participants with computed "visitatori" and the note on what "Membri ICEFLU"
+  counts, Daime batch with its current balance, quantity and contributions collected. Under the
+  work type it says whether the work is in the official calendar. The percentage share is worked
+  out as soon as the amount is valid, independently of the participant counts. The percentage and
+  both minimum rates stay visible; the minimum is calculated once the work type and valid counts
+  are entered, and the final amount due is the larger of the share and the minimum. It
   warns, without blocking, when the quantity exceeds the recorded balance.
 - **Records list**: filters by church, year and review status; a totals row (works,
-  participants, ICEFLU members, litres/kg, contributions, net contributions, ICEFLU quota) over
-  the filtered records. Each record shows its calendar, the venue cost under the net
-  contributions, and what its quota was based on.
+  participants, ICEFLU members, litres/kg, contributions, ICEFLU quota) over the filtered
+  records. Each record shows its calendar and what its quota was based on.
 - **Admin tabs**: *Gestori delle chiese* (pick an account, tick churches), *Tipi di lavoro*
   (rename, regroup, reorder, deactivate, add; "Altro" is built in and always last) and
-  *Quote ICEFLU Brasile* (the percentage and the minimum per person).
+  *Quote ICEFLU Brasile* (the percentage, the minimum per member and per visitor).
 - **Sacrament page**: *Chiese collegate* checklist when creating or editing a stock (custodians),
   showing city/country so churches registered under the same name can be told apart.
 - UI copy is in pt/en/es/it ([copy.ts](../frontend/src/pages/works/copy.ts)). Work-type names

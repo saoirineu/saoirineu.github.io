@@ -58,7 +58,6 @@ function makeForm(overrides: Partial<WorkFormState> = {}): WorkFormState {
     sacramentItemId: 'item-1',
     sacramentQuantity: '0,75',
     contributionsCollected: '400',
-    venueCost: '100',
     ...overrides
   };
 }
@@ -74,8 +73,8 @@ function makeWork(overrides: Partial<Work> = {}): Work {
     officialCalendar: true,
     attendees: { total: 20, initiated: 12 },
     sacrament: { stockId: 'stock-1', itemId: 'item-1', quantity: 0.75, unit: 'L' },
-    contributions: { collected: 400, venueCost: 100 },
-    icefluQuota: { sharePercent: 50, minimumPerPerson: 25 },
+    contributions: { collected: 400 },
+    icefluQuota: { sharePercent: 50, memberRate: 20, visitorRate: 25 },
     reviewStatus: 'pre-approved',
     ...overrides
   };
@@ -123,8 +122,7 @@ describe('works form validation', () => {
       'initiatedAttendees',
       'sacramentItem',
       'sacramentQuantity',
-      'contributionsCollected',
-      'venueCost'
+      'contributionsCollected'
     ]);
   });
 
@@ -173,8 +171,8 @@ describe('works payload', () => {
         quantity: 0.75,
         unit: 'L'
       },
-      contributions: { collected: 400, venueCost: 100 },
-      icefluQuota: { sharePercent: 50, minimumPerPerson: 25 }
+      contributions: { collected: 400 },
+      icefluQuota: { sharePercent: 50, memberRate: 20, visitorRate: 25 }
     });
   });
 
@@ -218,7 +216,7 @@ describe('works payload', () => {
   });
 
   it('gives a new record the rates in force, while a saved one keeps its own', () => {
-    const newer = { sharePercent: 40, minimumPerPerson: 30 };
+    const newer = { sharePercent: 40, memberRate: 22, visitorRate: 30 };
     const fresh = buildWorkInput({ form: makeForm(), churchName: 'Stella Azzurra', workTypes, otherLabel: 'Altro', sacramentOptions: options, rates: newer });
     expect(fresh.icefluQuota).toEqual(newer);
 
@@ -232,7 +230,7 @@ describe('works payload', () => {
       rates: newer,
       existing
     });
-    expect(edited.icefluQuota).toEqual({ sharePercent: 50, minimumPerPerson: 25 });
+    expect(edited.icefluQuota).toEqual({ sharePercent: 50, memberRate: 20, visitorRate: 25 });
   });
 
   it('keeps the saved batch and label when they are no longer offered', () => {
@@ -266,107 +264,94 @@ describe('works payload', () => {
 });
 
 describe('works ICEFLU quota', () => {
-  const base = { collected: 400, venueCost: 100, total: 20, initiated: 12, officialCalendar: true, rates };
+  // 20 participants, 12 ICEFLU members: the minimum is 12 × €20 + 8 × €25 = €440.
+  const base = { collected: 400, total: 20, initiated: 12, officialCalendar: true, rates };
 
-  it('owes the share of the net contributions when it is above the minimum', () => {
-    expect(computeWorkQuota({ ...base, collected: 1000, venueCost: 200 })).toEqual({
-      net: 800,
-      share: 400,
-      counted: 8,
-      minimum: 200,
-      owed: 400
+  it('owes the share of everything collected when it is above the minimum', () => {
+    expect(computeWorkQuota({ ...base, collected: 1000 })).toEqual({
+      share: 500,
+      members: 12,
+      visitors: 8,
+      minimum: 440,
+      owed: 500
     });
   });
 
-  it('owes the minimum per visitor when the share falls below it', () => {
-    expect(computeWorkQuota(base)).toEqual({ net: 300, share: 150, counted: 8, minimum: 200, owed: 200 });
+  it('owes members × member rate + visitors × visitor rate when the share falls below it', () => {
+    expect(computeWorkQuota(base)).toEqual({ share: 200, members: 12, visitors: 8, minimum: 440, owed: 440 });
   });
 
-  it('counts every participant for works outside the official calendar', () => {
-    expect(computeWorkQuota({ ...base, officialCalendar: false })).toMatchObject({ counted: 20, minimum: 500, owed: 500 });
+  it('charges every participant the visitor rate outside the official calendar', () => {
+    expect(computeWorkQuota({ ...base, officialCalendar: false })).toEqual({ share: 200, members: 0, visitors: 20, minimum: 500, owed: 500 });
   });
 
-  it('owes no share when the venue cost more than was collected', () => {
-    expect(computeWorkQuota({ ...base, collected: 100, venueCost: 300, total: 10, initiated: 10 })).toEqual({
-      net: -200,
-      share: 0,
-      counted: 0,
-      minimum: 0,
-      owed: 0
+  it('owes nothing for a work with no participants and no contributions', () => {
+    expect(computeWorkQuota({ ...base, collected: 0, total: 0, initiated: 0 })).toEqual({
+      share: 0, members: 0, visitors: 0, minimum: 0, owed: 0
     });
   });
 
   it('rounds the share to the cent', () => {
-    const quota = computeWorkQuota({ ...base, collected: 255.5, venueCost: 0, initiated: 20, rates: { sharePercent: 12.5, minimumPerPerson: 25 } });
+    const quota = computeWorkQuota({ ...base, collected: 255.5, rates: { sharePercent: 12.5, memberRate: 0, visitorRate: 0 } });
     expect(quota).toMatchObject({ share: 31.94, owed: 31.94 });
   });
 
   it('reads a saved record with the rates it keeps', () => {
-    expect(workQuota(makeWork())).toMatchObject({ net: 300, owed: 200 });
-    expect(workQuota(makeWork({ icefluQuota: { sharePercent: 100, minimumPerPerson: 0 } }))).toMatchObject({ share: 300, owed: 300 });
+    expect(workQuota(makeWork())).toMatchObject({ share: 200, owed: 440 });
+    expect(workQuota(makeWork({ icefluQuota: { sharePercent: 100, memberRate: 0, visitorRate: 0 } }))).toMatchObject({ share: 400, owed: 400 });
   });
 
   it('previews the complete quota when the form figures are valid', () => {
-    expect(formWorkQuota(makeForm(), true, rates)).toEqual({ net: 300, share: 150, counted: 8, minimum: 200, owed: 200 });
+    expect(formWorkQuota(makeForm(), true, rates)).toEqual({ share: 200, members: 12, visitors: 8, minimum: 440, owed: 440 });
   });
 
-  it('shows net contributions and the share before participant counts are entered', () => {
-    const form = { ...initialWorkForm(), contributionsCollected: '1000', venueCost: '100' };
-    expect(formWorkQuota(form, true, rates)).toEqual({ net: 900, share: 450, counted: null, minimum: null, owed: null });
-    expect(formWorkQuota(form, null, rates)).toEqual({ net: 900, share: 450, counted: null, minimum: null, owed: null });
+  it('shows the share before participant counts are entered', () => {
+    const form = { ...initialWorkForm(), contributionsCollected: '1000' };
+    expect(formWorkQuota(form, true, rates)).toEqual({ share: 500, members: null, visitors: null, minimum: null, owed: null });
+    expect(formWorkQuota(form, null, rates)).toEqual({ share: 500, members: null, visitors: null, minimum: null, owed: null });
   });
 
-  it('uses the supplied rates for independently available calculations', () => {
-    const customRates = { sharePercent: 40, minimumPerPerson: 30 };
-    expect(formWorkQuota(makeForm({ totalAttendees: '', initiatedAttendees: '' }), true, customRates))
-      .toEqual({ net: 300, share: 120, counted: null, minimum: null, owed: null });
-    expect(formWorkQuota(makeForm({ venueCost: '' }), true, customRates))
-      .toEqual({ net: null, share: null, counted: 8, minimum: 240, owed: null });
+  it('uses the supplied rates', () => {
+    const customRates = { sharePercent: 40, memberRate: 10, visitorRate: 30 };
+    expect(formWorkQuota(makeForm(), true, customRates))
+      .toEqual({ share: 160, members: 12, visitors: 8, minimum: 360, owed: 360 });
   });
 
   it.each([
-    { venueCost: '' },
+    { contributionsCollected: '' },
     { contributionsCollected: 'invalid' },
-    { venueCost: '-1' }
-  ])('keeps the minimum visible while monetary input is incomplete or invalid: %j', overrides => {
+    { contributionsCollected: '-1' }
+  ])('keeps the minimum visible while the contributions are incomplete or invalid: %j', overrides => {
     expect(formWorkQuota(makeForm(overrides), true, rates))
-      .toEqual({ net: null, share: null, counted: 8, minimum: 200, owed: null });
+      .toEqual({ share: null, members: 12, visitors: 8, minimum: 440, owed: null });
   });
 
   it('waits for the work calendar classification before calculating the minimum', () => {
     expect(formWorkQuota(makeForm(), null, rates))
-      .toEqual({ net: 300, share: 150, counted: null, minimum: null, owed: null });
+      .toEqual({ share: 200, members: null, visitors: null, minimum: null, owed: null });
   });
 
-  it.each(['', 'invalid', '21'])('counts all participants outside the official calendar regardless of member input: %j', initiatedAttendees => {
-    expect(formWorkQuota(makeForm({ initiatedAttendees }), false, rates))
-      .toEqual({ net: 300, share: 150, counted: 20, minimum: 500, owed: 500 });
+  it('needs a valid pair of counts in both cases', () => {
+    for (const official of [true, false]) {
+      for (const overrides of [{ totalAttendees: '' }, { initiatedAttendees: 'invalid' }, { initiatedAttendees: '21' }]) {
+        expect(formWorkQuota(makeForm(overrides), official, rates))
+          .toEqual({ share: 200, members: null, visitors: null, minimum: null, owed: null });
+      }
+    }
   });
 
-  it('requires a valid total outside the official calendar and accepts zero participants', () => {
-    expect(formWorkQuota(makeForm({ totalAttendees: '' }), false, rates))
-      .toEqual({ net: 300, share: 150, counted: null, minimum: null, owed: null });
-    expect(formWorkQuota(makeForm({ totalAttendees: '0', initiatedAttendees: '' }), false, rates))
-      .toEqual({ net: 300, share: 150, counted: 0, minimum: 0, owed: 150 });
+  it('accepts zero participants', () => {
+    expect(formWorkQuota(makeForm({ totalAttendees: '0', initiatedAttendees: '0' }), false, rates))
+      .toEqual({ share: 200, members: 0, visitors: 0, minimum: 0, owed: 200 });
   });
 
-  it.each([
-    { totalAttendees: '' },
-    { totalAttendees: 'invalid' },
-    { initiatedAttendees: '' },
-    { initiatedAttendees: 'invalid' },
-    { initiatedAttendees: '21' }
-  ])('keeps monetary calculations visible while official-calendar counts are incomplete or invalid: %j', overrides => {
-    expect(formWorkQuota(makeForm(overrides), true, rates))
-      .toEqual({ net: 300, share: 150, counted: null, minimum: null, owed: null });
-  });
-
-  it('accepts admin rates up to 100% with a minimum amount', () => {
-    expect(parseQuotaRates('50', '25')).toEqual({ sharePercent: 50, minimumPerPerson: 25 });
-    expect(parseQuotaRates('12,5', '0')).toEqual({ sharePercent: 12.5, minimumPerPerson: 0 });
-    expect(parseQuotaRates('101', '25')).toBeNull();
-    expect(parseQuotaRates('', '25')).toBeNull();
-    expect(parseQuotaRates('50', 'venti')).toBeNull();
+  it('accepts admin rates up to 100% with both minimum amounts', () => {
+    expect(parseQuotaRates('50', '20', '25')).toEqual({ sharePercent: 50, memberRate: 20, visitorRate: 25 });
+    expect(parseQuotaRates('12,5', '0', '0')).toEqual({ sharePercent: 12.5, memberRate: 0, visitorRate: 0 });
+    expect(parseQuotaRates('101', '20', '25')).toBeNull();
+    expect(parseQuotaRates('', '20', '25')).toBeNull();
+    expect(parseQuotaRates('50', 'venti', '25')).toBeNull();
+    expect(parseQuotaRates('50', '20', '')).toBeNull();
   });
 });
 
@@ -403,13 +388,13 @@ describe('works list helpers', () => {
       churchId: 'church-2',
       reviewStatus: 'reviewed',
       sacrament: { stockId: 's', itemId: 'g', quantity: 0.25, unit: 'kg' },
-      contributions: { collected: 100, venueCost: 0 }
+      contributions: { collected: 100 }
     }),
     makeWork({ id: 'c', date: '2026-01-06', sacrament: undefined })
   ];
 
   it('totals participants, Daime by unit, and money', () => {
-    // Each record owes the €200 minimum (8 visitors): a and c net 300, b nets 100.
+    // Each record owes the €440 minimum (12 members, 8 visitors), above its share.
     expect(summarizeWorks(works)).toEqual({
       count: 3,
       attendees: 60,
@@ -417,8 +402,7 @@ describe('works list helpers', () => {
       liters: 0.75,
       kg: 0.25,
       collected: 900,
-      net: 700,
-      quota: 600
+      quota: 1320
     });
   });
 

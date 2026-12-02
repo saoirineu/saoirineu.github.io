@@ -19,7 +19,6 @@ export type WorkFormState = {
   sacramentItemId: string;
   sacramentQuantity: string;
   contributionsCollected: string;
-  venueCost: string;
 };
 
 export function initialWorkForm(churchId = ''): WorkFormState {
@@ -34,8 +33,7 @@ export function initialWorkForm(churchId = ''): WorkFormState {
     initiatedAttendees: '',
     sacramentItemId: '',
     sacramentQuantity: '',
-    contributionsCollected: '',
-    venueCost: ''
+    contributionsCollected: ''
   };
 }
 
@@ -55,8 +53,7 @@ export function workToForm(work: Work): WorkFormState {
     initiatedAttendees: numberText(work.attendees.initiated),
     sacramentItemId: work.sacrament?.itemId ?? '',
     sacramentQuantity: numberText(work.sacrament?.quantity),
-    contributionsCollected: numberText(work.contributions.collected),
-    venueCost: numberText(work.contributions.venueCost)
+    contributionsCollected: numberText(work.contributions.collected)
   };
 }
 
@@ -141,8 +138,7 @@ export type WorkFormError =
   | 'initiatedAboveTotal'
   | 'sacramentItem'
   | 'sacramentQuantity'
-  | 'contributionsCollected'
-  | 'venueCost';
+  | 'contributionsCollected';
 
 export function validateWorkForm(form: WorkFormState, options: { today: string }): WorkFormError[] {
   const errors: WorkFormError[] = [];
@@ -168,7 +164,6 @@ export function validateWorkForm(form: WorkFormState, options: { today: string }
   if (quantity === null || quantity <= 0) errors.push('sacramentQuantity');
 
   if (parseDecimal(form.contributionsCollected) === null) errors.push('contributionsCollected');
-  if (parseDecimal(form.venueCost) === null) errors.push('venueCost');
 
   return errors;
 }
@@ -243,8 +238,7 @@ export function buildWorkInput(args: {
     },
     sacrament,
     contributions: {
-      collected: parseDecimal(form.contributionsCollected) ?? 0,
-      venueCost: parseDecimal(form.venueCost) ?? 0
+      collected: parseDecimal(form.contributionsCollected) ?? 0
     },
     icefluQuota: existing ? existing.icefluQuota : rates
   };
@@ -253,12 +247,13 @@ export function buildWorkInput(args: {
 // ─── ICEFLU Brazil quota ───────────────────────────────────────────────────────
 
 export type WorkQuota = {
-  /** Contributions collected minus the venue rental; negative when the venue cost more. */
-  net: number;
-  /** The share of the net contributions, never below zero. */
+  /** The share of the contributions collected. */
   share: number;
-  /** People the minimum is counted on: visitors, or every participant outside the official calendar. */
-  counted: number;
+  /** Members charged the member rate: the ICEFLU members at an official-calendar work, else none. */
+  members: number;
+  /** People charged the visitor rate: the visitors, or every participant outside the official calendar. */
+  visitors: number;
+  /** members × member rate + visitors × visitor rate. */
   minimum: number;
   /** What the church owes: the share, but no less than the minimum. */
   owed: number;
@@ -270,30 +265,40 @@ function roundCents(value: number) {
   return Math.round(value * 100) / 100;
 }
 
-function contributionAmounts(collected: number, venueCost: number, rates: IcefluQuotaRates) {
-  const net = roundCents(collected - venueCost);
-  const share = roundCents((Math.max(0, net) * rates.sharePercent) / 100);
-  return { net, share };
+function shareOf(collected: number, rates: IcefluQuotaRates) {
+  return roundCents((collected * rates.sharePercent) / 100);
+}
+
+/**
+ * Who the minimum counts, at which rate. Official-calendar works charge members and
+ * visitors their own rates; any other work charges every participant the visitor rate.
+ */
+export function minimumHeads(total: number, initiated: number, officialCalendar: boolean) {
+  return officialCalendar
+    ? { members: initiated, visitors: Math.max(0, total - initiated) }
+    : { members: 0, visitors: total };
+}
+
+function minimumOf(heads: { members: number; visitors: number }, rates: IcefluQuotaRates) {
+  return roundCents(heads.members * rates.memberRate + heads.visitors * rates.visitorRate);
 }
 
 export function computeWorkQuota(args: {
   collected: number;
-  venueCost: number;
   total: number;
   initiated: number;
   officialCalendar: boolean;
   rates: IcefluQuotaRates;
 }): WorkQuota {
-  const { net, share } = contributionAmounts(args.collected, args.venueCost, args.rates);
-  const counted = args.officialCalendar ? Math.max(0, args.total - args.initiated) : args.total;
-  const minimum = roundCents(counted * args.rates.minimumPerPerson);
-  return { net, share, counted, minimum, owed: Math.max(share, minimum) };
+  const share = shareOf(args.collected, args.rates);
+  const heads = minimumHeads(args.total, args.initiated, args.officialCalendar);
+  const minimum = minimumOf(heads, args.rates);
+  return { share, ...heads, minimum, owed: Math.max(share, minimum) };
 }
 
 export function workQuota(work: Pick<Work, 'attendees' | 'contributions' | 'officialCalendar' | 'icefluQuota'>): WorkQuota {
   return computeWorkQuota({
     collected: work.contributions.collected,
-    venueCost: work.contributions.venueCost,
     total: work.attendees.total,
     initiated: work.attendees.initiated,
     officialCalendar: work.officialCalendar,
@@ -304,24 +309,24 @@ export function workQuota(work: Pick<Work, 'attendees' | 'contributions' | 'offi
 /** Preview each amount as soon as its own inputs are valid. A missing work type has no calendar classification yet. */
 export function formWorkQuota(form: WorkFormState, officialCalendar: boolean | null, rates: IcefluQuotaRates): WorkQuotaPreview {
   const collected = parseDecimal(form.contributionsCollected);
-  const venueCost = parseDecimal(form.venueCost);
-  const { net, share } = collected !== null && venueCost !== null
-    ? contributionAmounts(collected, venueCost, rates)
-    : { net: null, share: null };
-  const counted = officialCalendar === null
+  const share = collected === null ? null : shareOf(collected, rates);
+  const total = parseCount(form.totalAttendees);
+  const initiated = parseCount(form.initiatedAttendees);
+  const heads = officialCalendar === null || total === null || initiated === null || initiated > total
     ? null
-    : officialCalendar ? whiteAttendees(form) : parseCount(form.totalAttendees);
-  const minimum = counted === null ? null : roundCents(counted * rates.minimumPerPerson);
+    : minimumHeads(total, initiated, officialCalendar);
+  const minimum = heads === null ? null : minimumOf(heads, rates);
   const owed = share === null || minimum === null ? null : Math.max(share, minimum);
-  return { net, share, counted, minimum, owed };
+  return { share, members: heads?.members ?? null, visitors: heads?.visitors ?? null, minimum, owed };
 }
 
-/** The admin's rates, or null unless the share is a percentage up to 100 and the minimum an amount. */
-export function parseQuotaRates(sharePercent: string, minimumPerPerson: string): IcefluQuotaRates | null {
+/** The admin's rates, or null unless the share is a percentage up to 100 and both minimums are amounts. */
+export function parseQuotaRates(sharePercent: string, memberRate: string, visitorRate: string): IcefluQuotaRates | null {
   const share = parseDecimal(sharePercent);
-  const minimum = parseDecimal(minimumPerPerson);
-  if (share === null || share > 100 || minimum === null) return null;
-  return { sharePercent: share, minimumPerPerson: minimum };
+  const member = parseDecimal(memberRate);
+  const visitor = parseDecimal(visitorRate);
+  if (share === null || share > 100 || member === null || visitor === null) return null;
+  return { sharePercent: share, memberRate: member, visitorRate: visitor };
 }
 
 // ─── display ───────────────────────────────────────────────────────────────────
@@ -353,7 +358,6 @@ export type WorkTotals = {
   liters: number;
   kg: number;
   collected: number;
-  net: number;
   /** What the works owe ICEFLU Brazil. */
   quota: number;
 };
@@ -368,11 +372,10 @@ export function summarizeWorks(works: readonly Work[]): WorkTotals {
       else if (work.sacrament) totals.liters += work.sacrament.quantity;
       const quota = workQuota(work);
       totals.collected += work.contributions.collected;
-      totals.net += quota.net;
       totals.quota += quota.owed;
       return totals;
     },
-    { count: 0, attendees: 0, initiated: 0, liters: 0, kg: 0, collected: 0, net: 0, quota: 0 }
+    { count: 0, attendees: 0, initiated: 0, liters: 0, kg: 0, collected: 0, quota: 0 }
   );
 }
 

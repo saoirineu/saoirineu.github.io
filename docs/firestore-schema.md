@@ -101,13 +101,15 @@ Comportamento, permissoes e limitacoes: [work-records.md](work-records.md).
   Ate a reuniao de 2026-10-20 eram "fardati" e "bianchi"; registros anteriores nao foram migrados
 - sacrament?: { stockId, itemId, itemLabel? (datas do feitio em AAAA-MM-DD, formatadas na exibição), quantity, unit: `L`|`kg` }: lote de um estoque
   vinculado a igreja (`sacramentStocks.churchIds`); `kg` para itens `gel`. Obrigatorio no formulario
-- contributions: { collected, venueCost } em euros (venueCost = costo di affitto della struttura).
-  As contribuicoes liquidas (collected - venueCost) e a quota ICEFLU Brasil sao derivadas e nao
-  gravadas; o antigo `icefluBrazilQuota` digitado (incluia o feitio) saiu com a reuniao de 2026-10-20
-- icefluQuota: { sharePercent, minimumPerPerson }: as cotas de `catalogs/icefluQuota` em vigor
-  quando o registro foi criado; as regras as fixam depois. Quota devida = maior entre
-  liquidas x sharePercent% (nunca negativa) e minimumPerPerson x visitatori (x total fora do
-  calendario oficial)
+- contributions: { collected } em euros. A quota ICEFLU Brasil e derivada e nao gravada; o antigo
+  `icefluBrazilQuota` digitado (incluia o feitio) saiu com a reuniao de 2026-10-20. Registros
+  anteriores a dezembro de 2026 podem ter ainda `venueCost` (custo da estrutura), que nao conta
+  mais e some no proximo salvamento
+- icefluQuota: { sharePercent, memberRate, visitorRate }: as cotas de `catalogs/icefluQuota` em
+  vigor quando o registro foi criado; as regras as fixam depois. Quota devida = maior entre
+  collected x sharePercent% e o minimo: no calendario oficial membros x memberRate + visitatori x
+  visitorRate, fora dele total x visitorRate. Registros antigos guardam { sharePercent,
+  minimumPerPerson }, lido como visitorRate com memberRate 20; o proximo salvamento grava a forma nova
 - reviewStatus: `pre-approved` | `reviewed`; reviewedAt?, reviewedBy? (so quando `reviewed`)
 - createdBy, createdAt, updatedBy, updatedAt
 - Efeito colateral: a Cloud Function `onWorkSacramentChange` mantem uma saida em
@@ -143,9 +145,10 @@ Listas de opcoes editaveis por admins; leitura para usuarios verificados.
 - `catalogs/workTypes`: items: [{ id, label, category: `official`|`other`, active }]. Enquanto
   o documento nao existe, o app usa o rascunho `DEFAULT_WORK_TYPES` de `lib/workTypes.ts`
   (calendario oficial ainda a revisar). `other` e reservado e sempre oferecido no fim do menu.
-- `catalogs/icefluQuota`: { sharePercent (0..100), minimumPerPerson (EUR), updatedBy, updatedAt }.
-  Iguais para todas as igrejas; so admins/superadmins escrevem. Sem o documento valem 50% e 25 EUR
-  (reuniao de 2026-10-20), repetidos em `DEFAULT_ICEFLU_QUOTA` e em `hasCurrentIcefluQuota` (rules).
+- `catalogs/icefluQuota`: { sharePercent (0..100), memberRate (EUR), visitorRate (EUR), updatedBy, updatedAt }
+  (antes de dezembro de 2026: minimumPerPerson, lido como visitorRate).
+  Iguais para todas as igrejas; so admins/superadmins escrevem. Sem o documento valem 50%, 20 EUR por membro e
+  25 EUR por visitante (notas de dezembro de 2026), repetidos em `DEFAULT_ICEFLU_QUOTA` e em `hasCurrentIcefluQuota` (rules).
 
 ### conceitos (planejado — sem codigo ainda; opcional, espelho SKOS/OWL)
 - id (URI ou slug)

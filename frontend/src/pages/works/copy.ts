@@ -33,6 +33,7 @@ const pt = {
   optional: 'opcional',
   totalAttendees: 'Total de participantes',
   initiatedAttendees: 'Membros ICEFLU',
+  initiatedAttendeesHint: 'Igrejas ICEFLU: informe os membros que pagam a mensalidade. Igrejas em aproximação: informe neste campo o número de fardados.',
   whiteAttendees: 'Visitantes',
   computed: 'calculado',
   sacramentItem: 'Daime usado',
@@ -42,9 +43,6 @@ const pt = {
   noLinkedStock: 'Nenhum estoque de Daime está vinculado a esta igreja. Peça a um administrador para vincular um na página Sacramento.',
   aboveBalance: 'A quantidade supera o saldo registrado deste lote.',
   contributionsCollected: 'Total de contribuições recebidas',
-  venueCost: 'Custo do aluguel do espaço',
-  venueCostShort: 'espaço',
-  netContributions: 'Contribuições líquidas',
   icefluBrazilQuota: 'Cota para a ICEFLU Brasil',
   shareAmount: 'Cota percentual para a ICEFLU Brasil',
   minimumQuota: 'Cota mínima para a ICEFLU Brasil',
@@ -52,11 +50,11 @@ const pt = {
   quotaRatesHint: 'Somente um administrador pode alterar as cotas.',
   quotaDueHint: 'O valor devido é o maior entre a cota percentual e a cota mínima.',
   minimumPending: 'Selecione o trabalho e informe os participantes para calcular a cota mínima.',
-  shareOfNet: (percent: string) => `${percent} das contribuições líquidas`,
-  minimumFor: (rate: string, count: number, officialCalendar: boolean) =>
-    `mínimo ${rate} × ${count} ${officialCalendar
-      ? (count === 1 ? 'visitante' : 'visitantes')
-      : (count === 1 ? 'participante' : 'participantes')}`,
+  shareOfCollected: (percent: string) => `${percent} das contribuições recebidas`,
+  minimumFor: (memberRate: string, members: number, visitorRate: string, visitors: number, officialCalendar: boolean) =>
+    officialCalendar
+      ? `mínimo ${memberRate} × ${members} ${members === 1 ? 'membro' : 'membros'} + ${visitorRate} × ${visitors} ${visitors === 1 ? 'visitante' : 'visitantes'}`
+      : `mínimo ${visitorRate} × ${visitors} ${visitors === 1 ? 'participante' : 'participantes'} (fora do calendário oficial)`,
   save: 'Salvar registro',
   saving: 'Salvando...',
   cancel: 'Cancelar',
@@ -109,12 +107,14 @@ const pt = {
 
   quotaTitle: 'Cotas para a ICEFLU Brasil',
   quotaIntro: 'Valem para todas as igrejas. Cada trabalho guarda as cotas em vigor quando foi registrado.',
-  sharePercent: 'Cota para a ICEFLU Brasil (% das contribuições líquidas)',
-  minimumPerPerson: 'Cota mínima por pessoa (€)',
-  minimumPerPersonHint: 'Por visitante nos trabalhos do calendário oficial; por participante nos demais.',
+  sharePercent: 'Cota para a ICEFLU Brasil (% das contribuições recebidas)',
+  memberRate: 'Cota mínima por membro ICEFLU (€)',
+  memberRateHint: 'Nos trabalhos do calendário oficial.',
+  visitorRate: 'Cota mínima por visitante (€)',
+  visitorRateHint: 'Nos trabalhos fora do calendário oficial, vale para cada participante.',
   saveQuota: 'Salvar cotas',
   quotaSaved: 'Cotas salvas.',
-  quotaInvalid: 'Informe uma porcentagem entre 0 e 100 e um valor mínimo.',
+  quotaInvalid: 'Informe uma porcentagem entre 0 e 100 e os dois valores mínimos.',
 
   errors: {
     church: 'Selecione a igreja.',
@@ -127,8 +127,7 @@ const pt = {
     initiatedAboveTotal: 'Os membros ICEFLU não podem superar o total.',
     sacramentItem: 'Selecione o lote de Daime.',
     sacramentQuantity: 'Informe uma quantidade maior que zero.',
-    contributionsCollected: 'Informe um valor (0 se nenhum).',
-    venueCost: 'Informe um valor (0 se nenhum).'
+    contributionsCollected: 'Informe um valor (0 se nenhum).'
   } satisfies Record<WorkFormError, string>
 };
 
@@ -164,6 +163,7 @@ const en: WorksCopy = {
   optional: 'optional',
   totalAttendees: 'Total participants',
   initiatedAttendees: 'ICEFLU members',
+  initiatedAttendeesHint: 'ICEFLU churches: enter the members who pay the monthly contribution (mensalidade). Churches in the process of joining: enter the number of fardados in this field.',
   whiteAttendees: 'Visitors',
   computed: 'calculated',
   sacramentItem: 'Daime used',
@@ -173,9 +173,6 @@ const en: WorksCopy = {
   noLinkedStock: 'No Daime stock is linked to this church. Ask an administrator to link one on the Sacrament page.',
   aboveBalance: 'The quantity exceeds this batch\'s recorded balance.',
   contributionsCollected: 'Total contributions collected',
-  venueCost: 'Venue rental cost',
-  venueCostShort: 'venue',
-  netContributions: 'Net contributions',
   icefluBrazilQuota: 'Share for ICEFLU Brazil',
   shareAmount: 'Percentage share for ICEFLU Brazil',
   minimumQuota: 'Minimum share for ICEFLU Brazil',
@@ -183,11 +180,11 @@ const en: WorksCopy = {
   quotaRatesHint: 'Only an administrator can change the rates.',
   quotaDueHint: 'The amount owed is the larger of the percentage share and the minimum.',
   minimumPending: 'Select the work and enter participant counts to calculate the minimum.',
-  shareOfNet: (percent: string) => `${percent} of net contributions`,
-  minimumFor: (rate: string, count: number, officialCalendar: boolean) =>
-    `minimum ${rate} × ${count} ${officialCalendar
-      ? (count === 1 ? 'visitor' : 'visitors')
-      : (count === 1 ? 'participant' : 'participants')}`,
+  shareOfCollected: (percent: string) => `${percent} of contributions collected`,
+  minimumFor: (memberRate: string, members: number, visitorRate: string, visitors: number, officialCalendar: boolean) =>
+    officialCalendar
+      ? `minimum ${memberRate} × ${members} ${members === 1 ? 'member' : 'members'} + ${visitorRate} × ${visitors} ${visitors === 1 ? 'visitor' : 'visitors'}`
+      : `minimum ${visitorRate} × ${visitors} ${visitors === 1 ? 'participant' : 'participants'} (outside the official calendar)`,
   save: 'Save record',
   saving: 'Saving...',
   cancel: 'Cancel',
@@ -240,12 +237,14 @@ const en: WorksCopy = {
 
   quotaTitle: 'Shares for ICEFLU Brazil',
   quotaIntro: 'They apply to every church. Each work keeps the rates in force when it was recorded.',
-  sharePercent: 'Share for ICEFLU Brazil (% of net contributions)',
-  minimumPerPerson: 'Minimum per person (€)',
-  minimumPerPersonHint: 'Per visitor at official-calendar works; per participant at the others.',
+  sharePercent: 'Share for ICEFLU Brazil (% of contributions collected)',
+  memberRate: 'Minimum per ICEFLU member (€)',
+  memberRateHint: 'At works of the official calendar.',
+  visitorRate: 'Minimum per visitor (€)',
+  visitorRateHint: 'At works outside the official calendar, it applies to every participant.',
   saveQuota: 'Save rates',
   quotaSaved: 'Rates saved.',
-  quotaInvalid: 'Enter a percentage between 0 and 100 and a minimum amount.',
+  quotaInvalid: 'Enter a percentage between 0 and 100 and both minimum amounts.',
 
   errors: {
     church: 'Select the church.',
@@ -258,8 +257,7 @@ const en: WorksCopy = {
     initiatedAboveTotal: 'ICEFLU members cannot exceed the total.',
     sacramentItem: 'Select the Daime batch.',
     sacramentQuantity: 'Enter a quantity above zero.',
-    contributionsCollected: 'Enter an amount (0 if none).',
-    venueCost: 'Enter an amount (0 if none).'
+    contributionsCollected: 'Enter an amount (0 if none).'
   }
 };
 
@@ -293,6 +291,7 @@ const es: WorksCopy = {
   optional: 'opcional',
   totalAttendees: 'Total de participantes',
   initiatedAttendees: 'Miembros ICEFLU',
+  initiatedAttendeesHint: 'Iglesias ICEFLU: indique los miembros que pagan la mensualidad. Iglesias en acercamiento: indique en este campo el número de fardados.',
   whiteAttendees: 'Visitantes',
   computed: 'calculado',
   sacramentItem: 'Daime usado',
@@ -302,9 +301,6 @@ const es: WorksCopy = {
   noLinkedStock: 'Ningún stock de Daime está vinculado a esta iglesia. Pida a un administrador que vincule uno en la página Sacramento.',
   aboveBalance: 'La cantidad supera el saldo registrado de este lote.',
   contributionsCollected: 'Total de contribuciones recibidas',
-  venueCost: 'Coste del alquiler del local',
-  venueCostShort: 'local',
-  netContributions: 'Contribuciones netas',
   icefluBrazilQuota: 'Cuota para ICEFLU Brasil',
   shareAmount: 'Cuota porcentual para ICEFLU Brasil',
   minimumQuota: 'Cuota mínima para ICEFLU Brasil',
@@ -312,11 +308,11 @@ const es: WorksCopy = {
   quotaRatesHint: 'Solo un administrador puede cambiar las cuotas.',
   quotaDueHint: 'El importe debido es el mayor entre la cuota porcentual y la cuota mínima.',
   minimumPending: 'Seleccione el trabajo e indique los participantes para calcular la cuota mínima.',
-  shareOfNet: (percent: string) => `${percent} de las contribuciones netas`,
-  minimumFor: (rate: string, count: number, officialCalendar: boolean) =>
-    `mínimo ${rate} × ${count} ${officialCalendar
-      ? (count === 1 ? 'visitante' : 'visitantes')
-      : (count === 1 ? 'participante' : 'participantes')}`,
+  shareOfCollected: (percent: string) => `${percent} de las contribuciones recibidas`,
+  minimumFor: (memberRate: string, members: number, visitorRate: string, visitors: number, officialCalendar: boolean) =>
+    officialCalendar
+      ? `mínimo ${memberRate} × ${members} ${members === 1 ? 'miembro' : 'miembros'} + ${visitorRate} × ${visitors} ${visitors === 1 ? 'visitante' : 'visitantes'}`
+      : `mínimo ${visitorRate} × ${visitors} ${visitors === 1 ? 'participante' : 'participantes'} (fuera del calendario oficial)`,
   save: 'Guardar registro',
   saving: 'Guardando...',
   cancel: 'Cancelar',
@@ -369,12 +365,14 @@ const es: WorksCopy = {
 
   quotaTitle: 'Cuotas para ICEFLU Brasil',
   quotaIntro: 'Valen para todas las iglesias. Cada trabajo conserva las cuotas vigentes cuando se registró.',
-  sharePercent: 'Cuota para ICEFLU Brasil (% de las contribuciones netas)',
-  minimumPerPerson: 'Cuota mínima por persona (€)',
-  minimumPerPersonHint: 'Por visitante en los trabajos del calendario oficial; por participante en los demás.',
+  sharePercent: 'Cuota para ICEFLU Brasil (% de las contribuciones recibidas)',
+  memberRate: 'Cuota mínima por miembro ICEFLU (€)',
+  memberRateHint: 'En los trabajos del calendario oficial.',
+  visitorRate: 'Cuota mínima por visitante (€)',
+  visitorRateHint: 'En los trabajos fuera del calendario oficial, se aplica a cada participante.',
   saveQuota: 'Guardar cuotas',
   quotaSaved: 'Cuotas guardadas.',
-  quotaInvalid: 'Indique un porcentaje entre 0 y 100 y un importe mínimo.',
+  quotaInvalid: 'Indique un porcentaje entre 0 y 100 y los dos importes mínimos.',
 
   errors: {
     church: 'Seleccione la iglesia.',
@@ -387,8 +385,7 @@ const es: WorksCopy = {
     initiatedAboveTotal: 'Los miembros ICEFLU no pueden superar el total.',
     sacramentItem: 'Seleccione el lote de Daime.',
     sacramentQuantity: 'Indique una cantidad mayor que cero.',
-    contributionsCollected: 'Indique un importe (0 si no hay).',
-    venueCost: 'Indique un importe (0 si no hay).'
+    contributionsCollected: 'Indique un importe (0 si no hay).'
   }
 };
 
@@ -422,6 +419,7 @@ const it: WorksCopy = {
   optional: 'facoltativo',
   totalAttendees: 'Totale partecipanti',
   initiatedAttendees: 'Membri ICEFLU',
+  initiatedAttendeesHint: 'Chiese ICEFLU: indica i membri che versano la mensalità. Chiese in avvicinamento: indica in questo campo il numero dei fardati.',
   whiteAttendees: 'Visitatori',
   computed: 'calcolato',
   sacramentItem: 'Daime usato',
@@ -431,9 +429,6 @@ const it: WorksCopy = {
   noLinkedStock: 'Nessuno stock di Daime è collegato a questa chiesa. Chiedi a un amministratore di collegarne uno nella pagina Sacramento.',
   aboveBalance: 'La quantità supera il saldo registrato di questo lotto.',
   contributionsCollected: 'Totale contributi raccolti',
-  venueCost: 'Costo di affitto della struttura',
-  venueCostShort: 'struttura',
-  netContributions: 'Contributi netti',
   icefluBrazilQuota: 'Quota per ICEFLU Brasile',
   shareAmount: 'Quota percentuale per ICEFLU Brasile',
   minimumQuota: 'Quota minima per ICEFLU Brasile',
@@ -441,11 +436,11 @@ const it: WorksCopy = {
   quotaRatesHint: 'Solo un amministratore può modificare le quote.',
   quotaDueHint: 'La quota dovuta è il maggiore tra la quota percentuale e la quota minima.',
   minimumPending: 'Seleziona il lavoro e indica i partecipanti per calcolare la quota minima.',
-  shareOfNet: (percent: string) => `${percent} dei contributi netti`,
-  minimumFor: (rate: string, count: number, officialCalendar: boolean) =>
-    `minimo ${rate} × ${count} ${officialCalendar
-      ? (count === 1 ? 'visitatore' : 'visitatori')
-      : (count === 1 ? 'partecipante' : 'partecipanti')}`,
+  shareOfCollected: (percent: string) => `${percent} dei contributi raccolti`,
+  minimumFor: (memberRate: string, members: number, visitorRate: string, visitors: number, officialCalendar: boolean) =>
+    officialCalendar
+      ? `minimo ${memberRate} × ${members} ${members === 1 ? 'membro' : 'membri'} + ${visitorRate} × ${visitors} ${visitors === 1 ? 'visitatore' : 'visitatori'}`
+      : `minimo ${visitorRate} × ${visitors} ${visitors === 1 ? 'partecipante' : 'partecipanti'} (fuori dal calendario ufficiale)`,
   save: 'Salva registro',
   saving: 'Salvataggio...',
   cancel: 'Annulla',
@@ -498,12 +493,14 @@ const it: WorksCopy = {
 
   quotaTitle: 'Quote per ICEFLU Brasile',
   quotaIntro: 'Valgono per tutte le chiese. Ogni lavoro conserva le quote in vigore quando è stato registrato.',
-  sharePercent: 'Quota per ICEFLU Brasile (% dei contributi netti)',
-  minimumPerPerson: 'Quota minima per persona (€)',
-  minimumPerPersonHint: 'Per visitatore nei lavori del calendario ufficiale; per partecipante negli altri.',
+  sharePercent: 'Quota per ICEFLU Brasile (% dei contributi raccolti)',
+  memberRate: 'Quota minima per membro ICEFLU (€)',
+  memberRateHint: 'Nei lavori del calendario ufficiale.',
+  visitorRate: 'Quota minima per visitatore (€)',
+  visitorRateHint: 'Nei lavori fuori dal calendario ufficiale vale per ogni partecipante.',
   saveQuota: 'Salva quote',
   quotaSaved: 'Quote salvate.',
-  quotaInvalid: 'Indica una percentuale tra 0 e 100 e un importo minimo.',
+  quotaInvalid: 'Indica una percentuale tra 0 e 100 e i due importi minimi.',
 
   errors: {
     church: 'Seleziona la chiesa.',
@@ -516,8 +513,7 @@ const it: WorksCopy = {
     initiatedAboveTotal: 'I membri ICEFLU non possono superare il totale.',
     sacramentItem: 'Seleziona il lotto di Daime.',
     sacramentQuantity: 'Indica una quantità maggiore di zero.',
-    contributionsCollected: 'Indica un importo (0 se nessuno).',
-    venueCost: 'Indica un importo (0 se nessuno).'
+    contributionsCollected: 'Indica un importo (0 se nessuno).'
   }
 };
 

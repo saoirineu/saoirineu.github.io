@@ -99,24 +99,37 @@ function QuotaBreakdown({ copy, numberLocale, quota, rates, officialCalendar }: 
           label={`${copy.shareAmount} (€)`}
           value={euro(quota.share)}
           computedLabel={copy.computed}
-          hint={copy.shareOfNet(formatPercent(rates.sharePercent, numberLocale))}
+          hint={copy.shareOfCollected(formatPercent(rates.sharePercent, numberLocale))}
+        />
+        <div className="hidden sm:block" />
+        <ContributionValue
+          id="work-member-rate"
+          label={copy.memberRate}
+          value={formatEuro(rates.memberRate, numberLocale)}
+          hint={copy.memberRateHint}
         />
         <ContributionValue
-          id="work-minimum-per-person"
-          label={copy.minimumPerPerson}
-          value={formatEuro(rates.minimumPerPerson, numberLocale)}
-          hint={copy.minimumPerPersonHint}
+          id="work-visitor-rate"
+          label={copy.visitorRate}
+          value={formatEuro(rates.visitorRate, numberLocale)}
+          hint={copy.visitorRateHint}
         />
         <ContributionValue
           id="work-minimum-quota"
           label={copy.minimumQuota}
           value={euro(quota.minimum)}
           computedLabel={copy.computed}
-          hint={quota.counted === null
+          hint={quota.members === null || quota.visitors === null
             ? copy.minimumPending
-            : copy.minimumFor(formatEuro(rates.minimumPerPerson, numberLocale), quota.counted, officialCalendar)}
+            : copy.minimumFor(
+              formatEuro(rates.memberRate, numberLocale),
+              quota.members,
+              formatEuro(rates.visitorRate, numberLocale),
+              quota.visitors,
+              officialCalendar
+            )}
         />
-        <div className="sm:col-span-2">
+        <div className="sm:col-span-3">
           <ContributionValue
             id="work-quota-due"
             label={copy.quotaDue}
@@ -327,10 +340,12 @@ export function WorkRecordForm({
               step="1"
               inputMode="numeric"
               className={inputCls(`w-full ${errorCls(has('initiatedAttendees', 'initiatedAboveTotal'))}`)}
+              aria-describedby="work-initiated-hint"
               value={form.initiatedAttendees}
               onChange={event => setField('initiatedAttendees', event.target.value)}
             />
             <FieldError copy={copy} errors={errors} keys={['initiatedAttendees', 'initiatedAboveTotal']} />
+            <p id="work-initiated-hint" className="mt-0.5 text-xs text-slate-500">{copy.initiatedAttendeesHint}</p>
           </div>
           <div>
             <span className={labelCls()}>{copy.whiteAttendees} <span className="font-normal text-slate-400">({copy.computed})</span></span>
@@ -398,24 +413,6 @@ export function WorkRecordForm({
             />
             <FieldError copy={copy} errors={errors} keys={['contributionsCollected']} />
           </div>
-          <div>
-            <label className={labelCls()} htmlFor="work-venue-cost">{copy.venueCost} (€)</label>
-            <input
-              id="work-venue-cost"
-              type="text"
-              inputMode="decimal"
-              className={inputCls(`w-full ${errorCls(has('venueCost'))}`)}
-              value={form.venueCost}
-              onChange={event => setField('venueCost', event.target.value)}
-            />
-            <FieldError copy={copy} errors={errors} keys={['venueCost']} />
-          </div>
-          <ContributionValue
-            id="work-net-contributions"
-            label={copy.netContributions}
-            value={quota.net === null ? '—' : formatEuro(quota.net, numberLocale)}
-            computedLabel={copy.computed}
-          />
         </div>
         <QuotaBreakdown
           copy={copy}
@@ -551,7 +548,6 @@ export function WorkRecordList({
             <Figure label={copy.totalAttendees} value={`${totals.attendees} (${copy.initiatedAttendees} ${totals.initiated})`} />
             <Figure label={copy.sacramentItem} value={daimeTotal} />
             <Figure label={copy.contributionsCollected} value={formatEuro(totals.collected, numberLocale)} />
-            <Figure label={copy.netContributions} value={formatEuro(totals.net, numberLocale)} />
             <Figure label={copy.icefluBrazilQuota} value={formatEuro(totals.quota, numberLocale)} />
           </div>
 
@@ -596,25 +592,20 @@ export function WorkRecordList({
                     />
                     <Figure label={copy.contributionsCollected} value={formatEuro(work.contributions.collected, numberLocale)} />
                     <Figure
-                      label={copy.netContributions}
-                      value={(
-                        <>
-                          {formatEuro(quota.net, numberLocale)}
-                          <span className="block text-[11px] font-normal text-slate-400">
-                            {copy.venueCostShort}: {formatEuro(work.contributions.venueCost, numberLocale)}
-                          </span>
-                        </>
-                      )}
-                    />
-                    <Figure
                       label={copy.icefluBrazilQuota}
                       value={(
                         <>
                           {formatEuro(quota.owed, numberLocale)}
                           <span className="block text-[11px] font-normal text-slate-400">
                             {quota.minimum > quota.share
-                              ? copy.minimumFor(formatEuro(work.icefluQuota.minimumPerPerson, numberLocale), quota.counted, work.officialCalendar)
-                              : copy.shareOfNet(formatPercent(work.icefluQuota.sharePercent, numberLocale))}
+                              ? copy.minimumFor(
+                                formatEuro(work.icefluQuota.memberRate, numberLocale),
+                                quota.members,
+                                formatEuro(work.icefluQuota.visitorRate, numberLocale),
+                                quota.visitors,
+                                work.officialCalendar
+                              )
+                              : copy.shareOfCollected(formatPercent(work.icefluQuota.sharePercent, numberLocale))}
                           </span>
                         </>
                       )}
@@ -816,13 +807,15 @@ type IcefluQuotaPanelProps = {
 
 export function IcefluQuotaPanel({ copy, rates, saving, saved, error, onSave }: IcefluQuotaPanelProps) {
   const [sharePercent, setSharePercent] = useState(rates ? String(rates.sharePercent) : '');
-  const [minimumPerPerson, setMinimumPerPerson] = useState(rates ? String(rates.minimumPerPerson) : '');
+  const [memberRate, setMemberRate] = useState(rates ? String(rates.memberRate) : '');
+  const [visitorRate, setVisitorRate] = useState(rates ? String(rates.visitorRate) : '');
   const [invalid, setInvalid] = useState(false);
 
   useEffect(() => {
     if (!rates) return;
     setSharePercent(String(rates.sharePercent));
-    setMinimumPerPerson(String(rates.minimumPerPerson));
+    setMemberRate(String(rates.memberRate));
+    setVisitorRate(String(rates.visitorRate));
   }, [rates]);
 
   return (
@@ -840,12 +833,12 @@ export function IcefluQuotaPanel({ copy, rates, saving, saved, error, onSave }: 
           className="space-y-3"
           onSubmit={event => {
             event.preventDefault();
-            const next = parseQuotaRates(sharePercent, minimumPerPerson);
+            const next = parseQuotaRates(sharePercent, memberRate, visitorRate);
             setInvalid(!next);
             if (next) onSave(next);
           }}
         >
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
               <label className={labelCls()} htmlFor="quota-share">{copy.sharePercent}</label>
               <input
@@ -858,16 +851,28 @@ export function IcefluQuotaPanel({ copy, rates, saving, saved, error, onSave }: 
               />
             </div>
             <div>
-              <label className={labelCls()} htmlFor="quota-minimum">{copy.minimumPerPerson}</label>
+              <label className={labelCls()} htmlFor="quota-member">{copy.memberRate}</label>
               <input
-                id="quota-minimum"
+                id="quota-member"
                 type="text"
                 inputMode="decimal"
                 className={inputCls(`w-full ${errorCls(invalid)}`)}
-                value={minimumPerPerson}
-                onChange={event => setMinimumPerPerson(event.target.value)}
+                value={memberRate}
+                onChange={event => setMemberRate(event.target.value)}
               />
-              <p className="mt-0.5 text-xs text-slate-500">{copy.minimumPerPersonHint}</p>
+              <p className="mt-0.5 text-xs text-slate-500">{copy.memberRateHint}</p>
+            </div>
+            <div>
+              <label className={labelCls()} htmlFor="quota-visitor">{copy.visitorRate}</label>
+              <input
+                id="quota-visitor"
+                type="text"
+                inputMode="decimal"
+                className={inputCls(`w-full ${errorCls(invalid)}`)}
+                value={visitorRate}
+                onChange={event => setVisitorRate(event.target.value)}
+              />
+              <p className="mt-0.5 text-xs text-slate-500">{copy.visitorRateHint}</p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">

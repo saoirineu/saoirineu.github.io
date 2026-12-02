@@ -58,8 +58,11 @@ export type Work = {
     quantity: number;
     unit: WorkSacramentUnit;
   };
-  /** EUR. Net contributions (collected - venueCost) and the ICEFLU share are derived, never stored. */
-  contributions: { collected: number; venueCost: number };
+  /**
+   * EUR. The ICEFLU share is derived, never stored. Records saved before December 2026 may
+   * still hold a `venueCost`; it no longer counts and is dropped at their next save.
+   */
+  contributions: { collected: number };
   /** The ICEFLU Brazil rates in force when the record was created; the rules keep them fixed. */
   icefluQuota: IcefluQuotaRates;
   reviewStatus: WorkReviewStatus;
@@ -119,8 +122,7 @@ function mapWork(id: string, value: unknown): Work {
         }
       : undefined,
     contributions: {
-      collected: asOptionalNumber(contributions.collected) ?? 0,
-      venueCost: asOptionalNumber(contributions.venueCost) ?? 0
+      collected: asOptionalNumber(contributions.collected) ?? 0
     },
     icefluQuota: normalizeIcefluQuota(data.icefluQuota),
     reviewStatus: data.reviewStatus === 'reviewed' ? 'reviewed' : 'pre-approved',
@@ -164,12 +166,12 @@ function workPayload(input: WorkInput) {
     officialCalendar: input.officialCalendar,
     attendees: { total: input.attendees.total, initiated: input.attendees.initiated },
     contributions: {
-      collected: input.contributions.collected,
-      venueCost: input.contributions.venueCost
+      collected: input.contributions.collected
     },
     icefluQuota: {
       sharePercent: input.icefluQuota.sharePercent,
-      minimumPerPerson: input.icefluQuota.minimumPerPerson
+      memberRate: input.icefluQuota.memberRate,
+      visitorRate: input.icefluQuota.visitorRate
     }
   };
 }

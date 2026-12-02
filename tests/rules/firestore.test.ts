@@ -598,27 +598,69 @@ describe('guard — work records are church-scoped', () => {
 
   it('[guard] a new record takes the ICEFLU rates in force and keeps them', async () => {
     const record = (icefluQuota: Record<string, unknown>) => ({ ...workFixture({ icefluQuota }), ...created(MANAGER) });
-    await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record({ sharePercent: 0, minimumPerPerson: 25 })));
+    await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record({ sharePercent: 0, memberRate: 20, visitorRate: 25 })));
+    await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record({ sharePercent: 50, memberRate: 0, visitorRate: 25 })));
+    // The old single-minimum shape is not accepted for new records.
+    await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record({ sharePercent: 50, minimumPerPerson: 25 })));
 
     await testEnv.withSecurityRulesDisabled(async context => {
-      await setDoc(doc(context.firestore(), 'catalogs', 'icefluQuota'), { sharePercent: 40, minimumPerPerson: 30 });
+      await setDoc(doc(context.firestore(), 'catalogs', 'icefluQuota'), { sharePercent: 40, memberRate: 22, visitorRate: 30 });
     });
-    await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record({ sharePercent: 50, minimumPerPerson: 25 })));
-    await assertSucceeds(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record({ sharePercent: 40, minimumPerPerson: 30 })));
+    await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record({ sharePercent: 50, memberRate: 20, visitorRate: 25 })));
+    await assertSucceeds(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record({ sharePercent: 40, memberRate: 22, visitorRate: 30 })));
 
     // work-pre was recorded under the defaults and keeps them, whoever edits it.
-    const rerated = { icefluQuota: { sharePercent: 40, minimumPerPerson: 30 } };
+    const rerated = { icefluQuota: { sharePercent: 40, memberRate: 22, visitorRate: 30 } };
     await assertSucceeds(updateDoc(doc(as(MANAGER), 'trabalhos', 'work-pre'), { hymnalText: 'O Cruzeiro', ...edited(MANAGER) }));
     await assertFails(updateDoc(doc(as(MANAGER), 'trabalhos', 'work-pre'), { ...rerated, ...edited(MANAGER) }));
     await assertFails(updateDoc(doc(as(ADMIN), 'trabalhos', 'work-pre'), { ...rerated, ...edited(ADMIN) }));
   });
 
-  it('[guard] the venue cost is a required amount, and the hand-entered quota is gone', async () => {
+  it('[guard] a catalog saved with the old single minimum still sets the visitor rate', async () => {
+    const record = (icefluQuota: Record<string, unknown>) => ({ ...workFixture({ icefluQuota }), ...created(MANAGER) });
+    await testEnv.withSecurityRulesDisabled(async context => {
+      await setDoc(doc(context.firestore(), 'catalogs', 'icefluQuota'), { sharePercent: 45, minimumPerPerson: 30 });
+    });
+    await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record({ sharePercent: 45, memberRate: 20, visitorRate: 25 })));
+    await assertSucceeds(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record({ sharePercent: 45, memberRate: 20, visitorRate: 30 })));
+  });
+
+  it('[guard] contributions are the amount collected; the venue cost is gone', async () => {
     const record = (contributions: Record<string, unknown>) => ({ ...workFixture({ contributions }), ...created(MANAGER) });
-    await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record({ collected: 400 })));
-    await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record({ collected: 400, venueCost: -1 })));
-    await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record({ collected: 400, venueCost: 100, icefluBrazilQuota: 120 })));
-    await assertSucceeds(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record({ collected: 400, venueCost: 0 })));
+    await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record({ collected: 400, venueCost: 100 })));
+    await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record({ collected: -1 })));
+    await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record({ collected: 400, icefluBrazilQuota: 120 })));
+    await assertSucceeds(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record({ collected: 400 })));
+  });
+
+  describe('a record saved before December 2026', () => {
+    beforeEach(async () => {
+      await testEnv.withSecurityRulesDisabled(async context => {
+        await setDoc(doc(context.firestore(), 'trabalhos', 'work-old'), {
+          ...workFixture({ contributions: { collected: 400, venueCost: 100 }, icefluQuota: { sharePercent: 50, minimumPerPerson: 30 } }),
+          createdBy: MANAGER.uid, createdAt: new Date(), updatedBy: MANAGER.uid, updatedAt: new Date()
+        });
+      });
+    });
+
+    it('[guard] can be reviewed as it is', async () => {
+      await assertSucceeds(updateDoc(doc(as(ADMIN), 'trabalhos', 'work-old'), {
+        reviewStatus: 'reviewed', reviewedBy: ADMIN.uid, reviewedAt: serverTimestamp(), ...edited(ADMIN)
+      }));
+    });
+
+    it('[guard] is upgraded on its next save: venue cost dropped, the old minimum becomes the visitor rate', async () => {
+      const ref = doc(as(MANAGER), 'trabalhos', 'work-old');
+      const upgraded = { contributions: { collected: 400 }, icefluQuota: { sharePercent: 50, memberRate: 20, visitorRate: 30 } };
+      await assertSucceeds(updateDoc(ref, { ...upgraded, ...edited(MANAGER) }));
+    });
+
+    it('[guard] cannot take other rates on the way, nor change its old venue cost', async () => {
+      const ref = doc(as(MANAGER), 'trabalhos', 'work-old');
+      await assertFails(updateDoc(ref, { icefluQuota: { sharePercent: 50, memberRate: 20, visitorRate: 25 }, ...edited(MANAGER) }));
+      await assertFails(updateDoc(ref, { icefluQuota: { sharePercent: 40, memberRate: 20, visitorRate: 30 }, ...edited(MANAGER) }));
+      await assertFails(updateDoc(ref, { contributions: { collected: 400, venueCost: 50 }, ...edited(MANAGER) }));
+    });
   });
 
   it('[guard] a manager can list their church\'s records, and only those', async () => {
@@ -752,7 +794,8 @@ describe('guard — work records are church-scoped', () => {
   it('[guard] only admins set the ICEFLU rates, within range, and members can read them', async () => {
     const rates = (who: { uid: string }, overrides: Record<string, unknown> = {}) => ({
       sharePercent: 50,
-      minimumPerPerson: 25,
+      memberRate: 20,
+      visitorRate: 25,
       updatedBy: who.uid,
       updatedAt: serverTimestamp(),
       ...overrides
@@ -761,6 +804,8 @@ describe('guard — work records are church-scoped', () => {
     await assertFails(setDoc(doc(as(USERADMIN), 'catalogs', 'icefluQuota'), rates(USERADMIN)));
     await assertFails(setDoc(doc(as(ADMIN), 'catalogs', 'icefluQuota'), rates(ADMIN, { sharePercent: 120 })));
     await assertFails(setDoc(doc(as(ADMIN), 'catalogs', 'icefluQuota'), { items: [] }));
+    await assertFails(setDoc(doc(as(ADMIN), 'catalogs', 'icefluQuota'), rates(ADMIN, { visitorRate: -5 })));
+    await assertFails(setDoc(doc(as(ADMIN), 'catalogs', 'icefluQuota'), rates(ADMIN, { minimumPerPerson: 25 })));
     await assertSucceeds(setDoc(doc(as(ADMIN), 'catalogs', 'icefluQuota'), rates(ADMIN, { sharePercent: 40 })));
     await assertSucceeds(setDoc(doc(as(SUPERADMIN), 'catalogs', 'icefluQuota'), rates(SUPERADMIN)));
     await assertSucceeds(getDoc(doc(as(BOB), 'catalogs', 'icefluQuota')));
