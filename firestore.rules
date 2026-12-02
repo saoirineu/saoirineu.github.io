@@ -46,6 +46,17 @@ service cloud.firestore {
       return isAdmin() || hasStoredRole('custodian');
     }
 
+    // The Sacramento area is written by custodians only, admins included only when they also
+    // hold the role: ICEFLU Italia reserves the ledger to its two custodians (2026-12-02).
+    function isCustodian() {
+      return hasStoredRole('custodian');
+    }
+
+    // A work record's Daime exit, kept by onWorkSacramentChange through the admin SDK.
+    function isWorkMovement(data) {
+      return data.get('workId', null) != null;
+    }
+
     function isEventAdmin() {
       return isAdmin() || hasStoredRole('eventadmin');
     }
@@ -640,28 +651,30 @@ service cloud.firestore {
     }
 
     // churchIds links a stock to the churches it serves, which lets their managers book
-    // Daime from it when recording works — a grant, so only admins may change it.
+    // Daime from it when recording works; the custodians decide which stock serves whom.
     match /sacramentStocks/{id} {
       allow read: if isSignedIn();
-      allow create: if isAdmin();
-      allow update: if isAdmin()
-        || (isCustodianOrHigher()
-          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['churchIds', 'churchNames']));
-      allow delete: if isAdmin();
+      allow create, update, delete: if isCustodian();
     }
 
     match /sacramentItems/{id} {
       allow read: if isSignedIn();
-      allow create, update: if isCustodianOrHigher();
-      allow delete: if isAdmin();
+      allow create, update, delete: if isCustodian();
     }
 
+    // Custodians correct any movement, whoever logged it, but never a work's movement (it is
+    // rewritten from the record on every save) and never who logged one.
     match /sacramentTransactions/{id} {
       allow read: if isSignedIn();
-      allow create: if isCustodianOrHigher();
-      allow update: if isAdmin()
-        || (isCustodianOrHigher() && resource.data.createdBy == request.auth.uid);
-      allow delete: if isAdmin();
+      allow create: if isCustodian()
+        && !id.matches('work-.*')
+        && !isWorkMovement(request.resource.data)
+        && request.resource.data.get('createdBy', null) == request.auth.uid;
+      allow update: if isCustodian()
+        && !isWorkMovement(resource.data)
+        && !isWorkMovement(request.resource.data)
+        && request.resource.data.get('createdBy', null) == resource.data.get('createdBy', null);
+      allow delete: if isCustodian() && !isWorkMovement(resource.data);
     }
 
     // Outbound mail queue (Cloud Functions only, through the admin SDK). Queued emails

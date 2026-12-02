@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  canEditSacrament,
   getEffectiveSystemRole,
   getEffectiveSystemRoles,
   hasRequiredRole,
@@ -10,6 +11,16 @@ import {
 } from './systemRole';
 
 describe('systemRole helpers', () => {
+  it('lets only the custodian role itself edit the Sacramento area', () => {
+    expect(canEditSacrament(['custodian'])).toBe(true);
+    expect(canEditSacrament(['admin', 'custodian'])).toBe(true);
+    expect(canEditSacrament('custodian')).toBe(true);
+    expect(canEditSacrament(['admin'])).toBe(false);
+    expect(canEditSacrament(['superadmin'])).toBe(false);
+    expect(canEditSacrament(['useradmin', 'eventadmin'])).toBe(false);
+    expect(canEditSacrament(['user'])).toBe(false);
+  });
+
   it('normalizes unknown values to user', () => {
     expect(normalizeSystemRole('admin')).toBe('admin');
     expect(normalizeSystemRole('superadmin')).toBe('superadmin');

@@ -23,7 +23,7 @@ type Copy = {
 };
 
 // Written from what the rules, routes and pages actually enforce, not from the role
-// names: admin does not include useradmin, and custodian cannot edit batches.
+// names: admin does not include useradmin, and neither admin nor superadmin includes custodian.
 const copyByLocale: Record<SiteLocale, Copy> = {
   pt: {
     button: 'O que cada privilégio permite',
@@ -51,15 +51,13 @@ const copyByLocale: Record<SiteLocale, Copy> = {
         summary: 'Mantém o registro do Sacramento (Daime).',
         opens: 'Sacramento',
         can: [
-          'Cadastrar lotes de Daime em um estoque',
-          'Registrar entradas e saídas',
-          'Corrigir os movimentos que ele mesmo registrou'
+          'Criar, editar e excluir estoques, e escolher as igrejas que cada um atende',
+          'Cadastrar, editar e excluir lotes de Daime',
+          'Registrar, corrigir e excluir entradas e saídas, inclusive as registradas por outras pessoas'
         ],
         cannot: [
-          'Criar ou excluir estoques (admin)',
-          'Editar ou excluir lotes (admin)',
-          'Alterar ou excluir movimentos de outras pessoas (admin)',
-          'Vincular um estoque a uma igreja (admin)'
+          'Alterar as saídas geradas por um registro de trabalho (corrigem-se no registro, em Trabalhos)',
+          'Excluir um lote ou estoque usado em registros de trabalho'
         ]
       },
       eventadmin: {
@@ -73,29 +71,30 @@ const copyByLocale: Record<SiteLocale, Copy> = {
         cannot: ['Aprovar inscrições ICEFLU (useradmin)']
       },
       admin: {
-        summary: 'Operação do dia a dia. Inclui custodian e eventadmin.',
+        summary: 'Operação do dia a dia. Inclui eventadmin.',
         opens: 'Sacramento, Eventos, Sócios, Trabalhos',
         can: [
-          'Tudo o que custodian e eventadmin podem',
+          'Tudo o que eventadmin pode',
           'Gerenciar o cadastro de Sócios da associação: revisar, corrigir, mesclar e excluir registros',
           'Ver todos os registros de Trabalhos, marcá-los como revisados, atribuir gestores das igrejas e editar a lista de tipos de trabalho',
-          'Gerenciar por completo estoques, lotes e movimentos do Sacramento, e vincular estoques a igrejas'
+          'Ver estoques, lotes e movimentos do Sacramento'
         ],
         cannot: [
+          'Alterar o Sacramento: é reservado a custodian',
           'Aprovar membros nem abrir Usuários e Inscrições: para isso é preciso também useradmin',
           'Conceder privilégios ou excluir contas (só superadmin)'
         ]
       },
       superadmin: {
-        summary: 'Acesso total. Inclui todos os privilégios acima.',
+        summary: 'Acesso total. Inclui todos os privilégios acima, menos custodian.',
         opens: 'Todas as páginas',
         can: [
-          'Tudo o que os outros privilégios permitem',
+          'Tudo o que os outros privilégios permitem, menos alterar o Sacramento',
           'Conceder ou retirar privilégios (a coluna Privilégios)',
           'Excluir contas de usuário definitivamente',
           'Ativar o modo Dev, que mostra as páginas em protótipo'
         ],
-        cannot: []
+        cannot: ['Alterar o Sacramento sem ter também custodian']
       }
     }
   },
@@ -125,15 +124,13 @@ const copyByLocale: Record<SiteLocale, Copy> = {
         summary: 'Keeps the Sacrament (Daime) ledger.',
         opens: 'Sacrament',
         can: [
-          'Add Daime batches to a stock',
-          'Log entries and exits',
-          'Correct the movements they logged themselves'
+          'Create, edit and delete stocks, and choose the churches each one serves',
+          'Add, edit and delete Daime batches',
+          'Log, correct and delete entries and exits, including those logged by others'
         ],
         cannot: [
-          'Create or delete stocks (admin)',
-          'Edit or delete batches (admin)',
-          'Change or delete movements logged by others (admin)',
-          'Link a stock to a church (admin)'
+          'Change the exits made by a work record (they are corrected in the record, under Works)',
+          'Delete a batch or stock used in work records'
         ]
       },
       eventadmin: {
@@ -147,29 +144,30 @@ const copyByLocale: Record<SiteLocale, Copy> = {
         cannot: ['Approve ICEFLU memberships (useradmin)']
       },
       admin: {
-        summary: 'Day-to-day operations. Includes custodian and eventadmin.',
+        summary: 'Day-to-day operations. Includes eventadmin.',
         opens: 'Sacrament, Events, Members, Works',
         can: [
-          'Everything custodian and eventadmin can do',
+          'Everything eventadmin can do',
           'Manage the association\'s Members registry: review, correct, merge and delete records',
           'See every record in Works, mark records reviewed, assign church managers and edit the work-type list',
-          'Fully manage Sacrament stocks, batches and movements, and link stocks to churches'
+          'See the Sacrament stocks, batches and movements'
         ],
         cannot: [
+          'Change anything in the Sacrament area: that is reserved to custodian',
           'Approve members or open Users and Registrations: that also needs useradmin',
           'Grant privileges or delete accounts (superadmin only)'
         ]
       },
       superadmin: {
-        summary: 'Full access. Includes every privilege above.',
+        summary: 'Full access. Includes every privilege above except custodian.',
         opens: 'Every page',
         can: [
-          'Everything the other privileges allow',
+          'Everything the other privileges allow, except changing the Sacrament area',
           'Grant or remove privileges (the Privileges column)',
           'Permanently delete user accounts',
           'Turn on Dev mode, which shows the prototype pages'
         ],
-        cannot: []
+        cannot: ['Change the Sacrament area without also holding custodian']
       }
     }
   },
@@ -199,15 +197,13 @@ const copyByLocale: Record<SiteLocale, Copy> = {
         summary: 'Lleva el registro del Sacramento (Daime).',
         opens: 'Sacramento',
         can: [
-          'Registrar lotes de Daime en un stock',
-          'Anotar entradas y salidas',
-          'Corregir los movimientos que anotó'
+          'Crear, editar y eliminar stocks, y elegir las iglesias a las que sirve cada uno',
+          'Registrar, editar y eliminar lotes de Daime',
+          'Anotar, corregir y eliminar entradas y salidas, también las anotadas por otras personas'
         ],
         cannot: [
-          'Crear o eliminar stocks (admin)',
-          'Editar o eliminar lotes (admin)',
-          'Cambiar o eliminar movimientos de otras personas (admin)',
-          'Vincular un stock a una iglesia (admin)'
+          'Cambiar las salidas generadas por un registro de trabajo (se corrigen en el registro, en Trabajos)',
+          'Eliminar un lote o stock usado en registros de trabajo'
         ]
       },
       eventadmin: {
@@ -221,29 +217,30 @@ const copyByLocale: Record<SiteLocale, Copy> = {
         cannot: ['Aprobar inscripciones ICEFLU (useradmin)']
       },
       admin: {
-        summary: 'Operación diaria. Incluye custodian y eventadmin.',
+        summary: 'Operación diaria. Incluye eventadmin.',
         opens: 'Sacramento, Eventos, Socios, Trabajos',
         can: [
-          'Todo lo que pueden custodian y eventadmin',
+          'Todo lo que puede eventadmin',
           'Gestionar el registro de Socios de la asociación: revisar, corregir, fusionar y eliminar registros',
           'Ver todos los registros de Trabajos, marcarlos como revisados, asignar gestores de las iglesias y editar la lista de tipos de trabajo',
-          'Gestionar por completo stocks, lotes y movimientos del Sacramento, y vincular stocks a iglesias'
+          'Ver stocks, lotes y movimientos del Sacramento'
         ],
         cannot: [
+          'Cambiar nada en el Sacramento: está reservado a custodian',
           'Aprobar miembros ni abrir Usuarios e Inscripciones: para eso también hace falta useradmin',
           'Conceder privilegios o eliminar cuentas (solo superadmin)'
         ]
       },
       superadmin: {
-        summary: 'Acceso total. Incluye todos los privilegios anteriores.',
+        summary: 'Acceso total. Incluye todos los privilegios anteriores, salvo custodian.',
         opens: 'Todas las páginas',
         can: [
-          'Todo lo que permiten los demás privilegios',
+          'Todo lo que permiten los demás privilegios, salvo cambiar el Sacramento',
           'Conceder o quitar privilegios (la columna Privilegios)',
           'Eliminar cuentas de usuario definitivamente',
           'Activar el modo Dev, que muestra las páginas en prototipo'
         ],
-        cannot: []
+        cannot: ['Cambiar el Sacramento sin tener también custodian']
       }
     }
   },
@@ -273,15 +270,13 @@ const copyByLocale: Record<SiteLocale, Copy> = {
         summary: 'Tiene il registro del Sacramento (Daime).',
         opens: 'Sacramento',
         can: [
-          'Inserire lotti di Daime in uno stock',
-          'Registrare entrate e uscite',
-          'Correggere i movimenti che ha registrato'
+          'Creare, modificare ed eliminare stock, e scegliere le chiese servite da ciascuno',
+          'Inserire, modificare ed eliminare lotti di Daime',
+          'Registrare, correggere ed eliminare entrate e uscite, anche quelle registrate da altri'
         ],
         cannot: [
-          'Creare o eliminare stock (admin)',
-          'Modificare o eliminare lotti (admin)',
-          'Cambiare o eliminare movimenti registrati da altri (admin)',
-          'Collegare uno stock a una chiesa (admin)'
+          'Cambiare le uscite generate da un registro di lavoro (si correggono nel registro, in Lavori)',
+          'Eliminare un lotto o uno stock usato in registri di lavoro'
         ]
       },
       eventadmin: {
@@ -295,29 +290,30 @@ const copyByLocale: Record<SiteLocale, Copy> = {
         cannot: ['Approvare le iscrizioni ICEFLU (useradmin)']
       },
       admin: {
-        summary: 'Operatività quotidiana. Include custodian ed eventadmin.',
+        summary: 'Operatività quotidiana. Include eventadmin.',
         opens: 'Sacramento, Eventi, Soci, Lavori',
         can: [
-          'Tutto ciò che possono custodian ed eventadmin',
+          'Tutto ciò che può eventadmin',
           'Gestire il registro dei Soci dell\'associazione: revisionare, correggere, unire ed eliminare schede',
           'Vedere tutti i registri in Lavori, segnarli come revisionati, assegnare i gestori delle chiese e modificare l\'elenco dei tipi di lavoro',
-          'Gestire completamente stock, lotti e movimenti del Sacramento, e collegare gli stock alle chiese'
+          'Vedere stock, lotti e movimenti del Sacramento'
         ],
         cannot: [
+          'Modificare il Sacramento: è riservato a custodian',
           'Approvare i membri o aprire Utenti e Iscrizioni: serve anche useradmin',
           'Assegnare privilegi o eliminare account (solo superadmin)'
         ]
       },
       superadmin: {
-        summary: 'Accesso completo. Include tutti i privilegi sopra.',
+        summary: 'Accesso completo. Include tutti i privilegi sopra, tranne custodian.',
         opens: 'Tutte le pagine',
         can: [
-          'Tutto ciò che consentono gli altri privilegi',
+          'Tutto ciò che consentono gli altri privilegi, tranne modificare il Sacramento',
           'Assegnare o togliere privilegi (la colonna Privilegi)',
           'Eliminare definitivamente gli account utente',
           'Attivare la modalità Dev, che mostra le pagine prototipo'
         ],
-        cannot: []
+        cannot: ['Modificare il Sacramento senza avere anche custodian']
       }
     }
   }

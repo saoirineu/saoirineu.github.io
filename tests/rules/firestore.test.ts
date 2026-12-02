@@ -18,7 +18,8 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
-  where
+  where,
+  writeBatch
 } from 'firebase/firestore';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -734,10 +735,10 @@ describe('guard — work records are church-scoped', () => {
     await assertFails(getDoc(doc(as(BOB), 'churchManagers', MANAGER.uid)));
   });
 
-  it('[guard] a custodian cannot relink a stock to a church, an admin can', async () => {
-    await assertFails(updateDoc(doc(as(CUSTODIAN), 'sacramentStocks', 'stock-2'), { churchIds: ['church-2', 'church-1'] }));
-    await assertSucceeds(updateDoc(doc(as(CUSTODIAN), 'sacramentStocks', 'stock-2'), { notes: 'Deposito' }));
-    await assertSucceeds(updateDoc(doc(as(ADMIN), 'sacramentStocks', 'stock-2'), { churchIds: ['church-2', 'church-1'] }));
+  it('[guard] a custodian links a stock to churches; an admin without the role cannot', async () => {
+    await assertSucceeds(updateDoc(doc(as(CUSTODIAN), 'sacramentStocks', 'stock-2'), { churchIds: ['church-2', 'church-1'] }));
+    await assertFails(updateDoc(doc(as(ADMIN), 'sacramentStocks', 'stock-2'), { churchIds: ['church-2'] }));
+    await assertFails(updateDoc(doc(as(MANAGER), 'sacramentStocks', 'stock-2'), { churchIds: ['church-2', 'church-1'] }));
   });
 
   it('[guard] the work-type catalog is readable by members and written by admins only', async () => {
@@ -764,6 +765,103 @@ describe('guard — work records are church-scoped', () => {
     await assertSucceeds(setDoc(doc(as(SUPERADMIN), 'catalogs', 'icefluQuota'), rates(SUPERADMIN)));
     await assertSucceeds(getDoc(doc(as(BOB), 'catalogs', 'icefluQuota')));
     await assertFails(getDoc(doc(anon(), 'catalogs', 'icefluQuota')));
+  });
+});
+
+// Another custodian, standing in for the second of ICEFLU Italia's two.
+const CUSTODIAN_2 = { uid: 'custodian2', email: 'custodian2@example.com' };
+
+describe('guard — the Sacramento area is written by custodians only', () => {
+  const movement = (who: { uid: string }, extra: Record<string, unknown> = {}) => ({
+    itemId: 'item-1', stockId: 'stock-1', type: 'entry', date: '2026-11-30', quantity: 5, createdBy: who.uid, ...extra
+  });
+
+  beforeEach(async () => {
+    await testEnv.withSecurityRulesDisabled(async context => {
+      const db = context.firestore();
+      await setDoc(doc(db, 'users', CUSTODIAN_2.uid), { email: CUSTODIAN_2.email, approvalStatus: 'approved', systemRoles: ['custodian'] });
+      await setDoc(doc(db, 'sacramentTransactions', 'tx-other'), movement(CUSTODIAN_2));
+      await setDoc(doc(db, 'sacramentTransactions', 'work-work-pre'), movement(MANAGER, { type: 'exit', workId: 'work-pre' }));
+    });
+  });
+
+  it('[guard] a custodian creates, edits and deletes stocks and batches', async () => {
+    await assertSucceeds(setDoc(doc(as(CUSTODIAN), 'sacramentStocks', 'stock-new'), { name: 'Torino', churchIds: ['church-1'] }));
+    await assertSucceeds(updateDoc(doc(as(CUSTODIAN), 'sacramentStocks', 'stock-2'), { name: 'Barcellona' }));
+    await assertSucceeds(setDoc(doc(as(CUSTODIAN), 'sacramentItems', 'item-new'), { stockId: 'stock-new', degree: '4', form: 'liquid' }));
+    await assertSucceeds(updateDoc(doc(as(CUSTODIAN), 'sacramentItems', 'item-2'), { degree: '5' }));
+    await assertSucceeds(deleteDoc(doc(as(CUSTODIAN), 'sacramentItems', 'item-new')));
+    await assertSucceeds(deleteDoc(doc(as(CUSTODIAN), 'sacramentStocks', 'stock-new')));
+  });
+
+  it('[guard] a custodian corrects and deletes a movement another custodian logged', async () => {
+    const ref = doc(as(CUSTODIAN), 'sacramentTransactions', 'tx-other');
+    await assertSucceeds(updateDoc(ref, { quantity: 4.5, date: '2026-11-29', notes: 'corretto' }));
+    await assertSucceeds(deleteDoc(ref));
+  });
+
+  it('[guard] nobody rewrites who logged a movement', async () => {
+    await assertFails(setDoc(doc(as(CUSTODIAN), 'sacramentTransactions', 'tx-forged'), movement(CUSTODIAN_2)));
+    await assertSucceeds(setDoc(doc(as(CUSTODIAN), 'sacramentTransactions', 'tx-own'), movement(CUSTODIAN)));
+    await assertFails(updateDoc(doc(as(CUSTODIAN), 'sacramentTransactions', 'tx-other'), { createdBy: CUSTODIAN.uid }));
+  });
+
+  it('[guard] a work record\'s movement stays with the Cloud Function', async () => {
+    const ref = doc(as(CUSTODIAN), 'sacramentTransactions', 'work-work-pre');
+    await assertFails(updateDoc(ref, { quantity: 1 }));
+    await assertFails(deleteDoc(ref));
+    await assertFails(setDoc(doc(as(CUSTODIAN), 'sacramentTransactions', 'work-forged'), movement(CUSTODIAN)));
+    await assertFails(setDoc(doc(as(CUSTODIAN), 'sacramentTransactions', 'tx-tagged'), movement(CUSTODIAN, { workId: 'work-pre' })));
+    await assertFails(updateDoc(doc(as(CUSTODIAN), 'sacramentTransactions', 'tx-other'), { workId: 'work-pre' }));
+  });
+
+  it('[guard] a custodian books a transfer to a new stock in one write; an admin cannot', async () => {
+    const transfer = (who: { uid: string }) => {
+      const db = as(who);
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'sacramentStocks', 'stock-to'), { name: 'Bologna' });
+      batch.set(doc(db, 'sacramentItems', 'item-to'), {
+        stockId: 'stock-to', degree: '2', form: 'liquid', sourceStockId: 'stock-1', sourceStockName: 'Stella Azzurra', sourceItemId: 'item-1'
+      });
+      batch.set(doc(db, 'sacramentTransactions', 'tx-out'), movement(who, {
+        type: 'exit', destinationStockId: 'stock-to', destinationStockName: 'Bologna', transferItemId: 'item-to', transferEntryId: 'tx-in'
+      }));
+      batch.set(doc(db, 'sacramentTransactions', 'tx-in'), movement(who, {
+        itemId: 'item-to', stockId: 'stock-to', sourceStockId: 'stock-1', sourceStockName: 'Stella Azzurra', transferExitId: 'tx-out'
+      }));
+      return batch.commit();
+    };
+    await assertFails(transfer(ADMIN));
+    await assertSucceeds(transfer(CUSTODIAN));
+  });
+
+  it('[guard] admins and superadmins without the custodian role only read', async () => {
+    for (const who of [ADMIN, SUPERADMIN]) {
+      await assertSucceeds(getDoc(doc(as(who), 'sacramentStocks', 'stock-1')));
+      await assertFails(setDoc(doc(as(who), 'sacramentStocks', `stock-${who.uid}`), { name: 'x' }));
+      await assertFails(updateDoc(doc(as(who), 'sacramentStocks', 'stock-1'), { name: 'x' }));
+      await assertFails(deleteDoc(doc(as(who), 'sacramentStocks', 'stock-2')));
+      await assertFails(updateDoc(doc(as(who), 'sacramentItems', 'item-1'), { degree: '9' }));
+      await assertFails(deleteDoc(doc(as(who), 'sacramentItems', 'item-2')));
+      await assertFails(setDoc(doc(as(who), 'sacramentTransactions', `tx-${who.uid}`), movement(who)));
+      await assertFails(updateDoc(doc(as(who), 'sacramentTransactions', 'tx-other'), { quantity: 1 }));
+      await assertFails(deleteDoc(doc(as(who), 'sacramentTransactions', 'tx-other')));
+    }
+  });
+
+  it('[guard] an admin who also holds the custodian role can write', async () => {
+    await testEnv.withSecurityRulesDisabled(async context => {
+      await updateDoc(doc(context.firestore(), 'users', ADMIN.uid), { systemRoles: ['admin', 'custodian'] });
+    });
+    await assertSucceeds(updateDoc(doc(as(ADMIN), 'sacramentTransactions', 'tx-other'), { quantity: 1 }));
+  });
+
+  it('[guard] members and church managers cannot write any of it', async () => {
+    for (const who of [ALICE, MANAGER]) {
+      await assertFails(updateDoc(doc(as(who), 'sacramentItems', 'item-1'), { degree: '9' }));
+      await assertFails(setDoc(doc(as(who), 'sacramentTransactions', `tx-${who.uid}`), movement(who)));
+      await assertFails(updateDoc(doc(as(who), 'sacramentTransactions', 'tx-other'), { quantity: 1 }));
+    }
   });
 });
 

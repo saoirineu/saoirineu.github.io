@@ -47,6 +47,16 @@ export function getEffectiveSystemRoles(args: { storedRole?: unknown; storedRole
   return normalizeSystemRoles(args.storedRoles, args.storedRole);
 }
 
+/**
+ * Writing in the Sacramento area takes the custodian role itself: unlike everywhere else,
+ * admin and superadmin do not include it (ICEFLU Italia reserves the ledger to its
+ * custodians). Mirrors isCustodian() in firestore.rules.
+ */
+export function canEditSacrament(role: SystemRole | readonly SystemRole[]) {
+  const roles = Array.isArray(role) ? role : [role];
+  return roles.includes('custodian');
+}
+
 export function hasRequiredRole(
   role: SystemRole | readonly SystemRole[],
   requiredRole: PrivilegedSystemRole

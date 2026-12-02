@@ -152,17 +152,29 @@ Listas de opcoes editaveis por admins; leitura para usuarios verificados.
 - label, definition, scopeNote, broader, narrower, related
 
 ### sacramentStocks / sacramentItems / sacramentTransactions (Sacramento)
-Controle de estoque do Sacramento, acessivel ao papel `custodian` (e `admin`/`superadmin`).
+Controle de estoque do Sacramento. Qualquer conta logada le; so quem tem o papel `custodian` escreve
+(cria, edita e exclui tudo, inclusive movimentos de outras pessoas). `admin`/`superadmin` sem `custodian`
+veem a pagina mas nao alteram nada: o ICEFLU Italia reserva o registro aos seus custodians (2026-12-02).
 Fonte de verdade dos campos: `frontend/src/lib/sacrament.ts`.
 - `sacramentStocks/{id}`: name, location?, notes?, churchIds?, churchNames?, createdAt, updatedAt — locais/depositos
   de estoque. `churchIds` lista as igrejas que o estoque atende (pode ser mais de uma): os gestores delas usam
-  o Daime dele nos registros de trabalho. So admins alteram o vinculo.
+  o Daime dele nos registros de trabalho. Os custodians alteram o vinculo.
 - `sacramentItems/{id}`: stockId, degree, concentration?, form (`liquid`|`gel`), originChurchId?,
-  originChurchName?, responsiblePerson?, feitioDate?, feitioDateEnd?, notes?, createdAt, updatedAt.
+  originChurchName?, responsiblePerson?, feitioDate?, feitioDateEnd?, notes?, sourceStockId?, sourceStockName?,
+  sourceItemId?, createdAt, updatedAt. Os `source*` marcam um lote criado por uma transferencia (de onde veio o Daime).
 - `sacramentTransactions/{id}`: itemId, stockId, type (`entry`|`exit`), date, missionaryName?,
-  destinationChurchId?, destinationChurchName?, quantity, notes?, createdBy?, createdAt, workId?.
+  destinationChurchId?, destinationChurchName?, quantity, notes?, createdBy?, createdAt, workId?,
+  destinationStockId?, destinationStockName?, transferItemId?, transferEntryId?, sourceStockId?, sourceStockName?,
+  transferExitId?.
+  Transferencias entre estoques (2026-12-02): a saida tem como destino um estoque, nunca uma igreja
+  (`destinationChurch*` so em saidas antigas e nas dos registros de trabalho). Ao salvar, um unico
+  `writeBatch` grava a saida, um lote novo no estoque de destino (copia do lote de origem, com `source*`)
+  e a entrada desse lote, e se preciso o proprio estoque novo. Saida e entrada se apontam
+  (`transferEntryId`/`transferExitId`); corrigir a saida corrige a entrada, excluir a saida desfaz tudo
+  (recusado se o lote novo ja teve outros movimentos), e um lote com transferencias nao se exclui sozinho.
   Movimentos com `workId` (id `work-{workId}`) sao escritos pela Cloud Function a partir do registro
-  de trabalho e nao se editam na pagina Sacramento.
+  de trabalho; as regras recusam qualquer escrita de cliente neles, e a pagina nao exclui um lote ou
+  estoque que os tenha. `createdBy` e sempre quem registrou e nao muda depois.
 
 ### members (socios da associacao)
 Colecao unificada a partir das tres planilhas em `data/members/` (registro do cloud,

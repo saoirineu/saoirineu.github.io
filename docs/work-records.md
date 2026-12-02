@@ -106,7 +106,7 @@ checked with the requester):
 | `churchManagers/{uid}` | admins | which churches an account acts for |
 | `catalogs/workTypes` | admins | the work-type menu |
 | `catalogs/icefluQuota` | admins | the ICEFLU Brazil rates, the same for every church |
-| `sacramentStocks/{id}.churchIds` | admins | the churches a stock serves |
+| `sacramentStocks/{id}.churchIds` | custodians | the churches a stock serves |
 | `sacramentTransactions/work-{workId}` | the `onWorkSacramentChange` Cloud Function | the Daime exit for a record |
 
 The collection keeps its Portuguese name `trabalhos`, as recorded in
@@ -126,8 +126,8 @@ prototype page was replaced.
 | Assign church managers | no | yes | no |
 | Edit the work-type menu | no | yes | no |
 | Set the ICEFLU Brazil rates | no | yes | no |
-| Link a stock to churches | no | yes (custodians cannot) | no |
-| Write Daime ledger movements | never directly | yes (existing rule) | custodians, as before |
+| Link a stock to churches | no | only with the custodian role | custodians |
+| Write Daime ledger movements | never directly | only with the custodian role | custodians |
 
 `useradmin` and `eventadmin` get nothing here beyond what other members have. Rules also
 enforce, for any writer:
@@ -147,7 +147,7 @@ The rules suite in [tests/rules/firestore.test.ts](../tests/rules/firestore.test
 ### Daime deduction
 
 Managers are not allowed to write to `sacramentTransactions`; that ledger stays
-custodian-only. Instead, [`onWorkSacramentChange`](../functions/src/index.ts) runs on every
+custodian-only (no client may write a work's movement, custodians included). Instead, [`onWorkSacramentChange`](../functions/src/index.ts) runs on every
 write to `trabalhos/{workId}` and keeps exactly one movement at
 `sacramentTransactions/work-{workId}`:
 
@@ -181,7 +181,7 @@ buttons, since the next save of the record would overwrite any change made there
 - **Admin tabs**: *Gestori delle chiese* (pick an account, tick churches), *Tipi di lavoro*
   (rename, regroup, reorder, deactivate, add; "Altro" is built in and always last) and
   *Quote ICEFLU Brasile* (the percentage and the minimum per person).
-- **Sacrament page**: *Chiese collegate* checklist when creating or editing a stock (admins),
+- **Sacrament page**: *Chiese collegate* checklist when creating or editing a stock (custodians),
   showing city/country so churches registered under the same name can be told apart.
 - UI copy is in pt/en/es/it ([copy.ts](../frontend/src/pages/works/copy.ts)). Work-type names
   are single-language (Portuguese proper names).
@@ -245,10 +245,10 @@ the new rules refuse. Nothing needs migrating: no work had been recorded in prod
   event capacity). If the function fails, or was not deployed when a record was saved, the
   movement stays missing. Saving the record again without changes does not fix it; changing
   and restoring the quantity does.
-- **Admins can still break the link from the Sacrament page.** The UI hides edit/delete on
-  work movements, but the rules still let admins change them. Deleting a batch or a stock
-  cascades to its movements, including work movements, while the records keep pointing at the
-  batch.
+- **Editing a batch does not touch the records that used it.** Work movements are closed to
+  every client (since 2026-12-02), and the page refuses to delete a batch or stock that has
+  one. But a custodian can still edit a used batch's details, and a record whose movement went
+  missing (see above) does not block deleting its batch.
 - **Stock data is visible to all signed-in members.** Stocks, batches and movements were
   already readable by any verified account; a manager sees every stock, not just their
   church's (the form only offers the church's).

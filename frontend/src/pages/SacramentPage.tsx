@@ -2,14 +2,15 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { createStock, fetchStocks, type SacramentStock } from '../lib/sacrament';
-import { hasRequiredRole } from '../lib/systemRole';
+import { canEditSacrament } from '../lib/systemRole';
 import { fetchChurches, type ChurchInfo } from '../lib/works';
 import { useAuth } from '../providers/useAuth';
 import { useSystemRole } from '../providers/useSystemRole';
 import { useSiteLocale } from '../providers/useSiteLocale';
 import { churchFormCopyByLocale, copyByLocale, requiredChurchNameByLocale } from './sacrament/copy';
 import { initialStockForm, inputCls, labelCls, linkedChurchNames, type StockFormState } from './sacrament/form';
-import { AddChurchModal, LinkedChurchesField, StockCard, type AddChurchModalState } from './sacrament/SacramentSections';
+import { LinkedChurchesField } from './sacrament/LinkedChurchesField';
+import { AddChurchModal, StockCard, type AddChurchModalState } from './sacrament/SacramentSections';
 
 export default function SacramentPage() {
   const { locale } = useSiteLocale();
@@ -18,7 +19,8 @@ export default function SacramentPage() {
   const { user } = useAuth();
   const { role } = useSystemRole();
   const uid = user?.uid ?? '';
-  const isAdmin = hasRequiredRole(role, 'admin');
+  // Admins can look; only custodians write here (see canEditSacrament).
+  const canEdit = canEditSacrament(role);
 
   const [showStockForm, setShowStockForm] = useState(false);
   const [stockForm, setStockForm] = useState<StockFormState>(initialStockForm);
@@ -34,8 +36,8 @@ export default function SacramentPage() {
 
   const addStockMutation = useMutation({
     mutationFn: () => {
-      if (!isAdmin) {
-        throw new Error('Admin role required.');
+      if (!canEdit) {
+        throw new Error('Custodian role required.');
       }
 
       return createStock({
@@ -61,7 +63,7 @@ export default function SacramentPage() {
           <h1 className="text-xl font-semibold text-slate-900">{copy.title}</h1>
           <p className="text-sm text-slate-600">{copy.intro}</p>
         </div>
-        {isAdmin && (
+        {canEdit && (
           <button
             type="button"
             onClick={() => setShowStockForm(v => !v)}
@@ -73,7 +75,7 @@ export default function SacramentPage() {
       </div>
 
       {/* new stock form */}
-      {isAdmin && showStockForm && (
+      {canEdit && showStockForm && (
         <div className="rounded-xl border border-[color:var(--brand-sand)] bg-white p-4 shadow-sm space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -152,10 +154,11 @@ export default function SacramentPage() {
             <StockCard
               key={stock.id}
               stock={stock}
+              stocks={stocks}
               churches={churches}
               copy={copy}
               uid={uid}
-              isAdmin={isAdmin}
+              canEdit={canEdit}
               onRequestCreateChurch={onCreated => setAddChurchModal({ onCreated })}
             />
           ))}
