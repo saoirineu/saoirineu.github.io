@@ -28,6 +28,7 @@ import { useSiteLocale } from '../../providers/useSiteLocale';
 import { ChurchFormSection, type ChurchesCopy } from '../churches/ChurchesSections';
 import { buildChurchPayload, initialChurchForm, type ChurchFormState } from '../churches/form';
 import type { Copy } from './copy';
+import { isStockOpen, rememberStockOpen } from './openStocks';
 import {
   ADD_CHURCH_VALUE,
   buildBalanceByItem,
@@ -967,6 +968,14 @@ export function StockCard({ stock, churches, copy, uid, isAdmin, onRequestCreate
   const [editingStock, setEditingStock] = useState(false);
   const [stockEditForm, setStockEditForm] = useState<StockFormState>(() => stockToStockForm(stock));
   const [deleting, setDeleting] = useState(false);
+  // Closed by default, like each batch's movements: the page lists every stock, and a
+  // stock keeps every batch it ever held, used-up ones included. Each browser remembers
+  // which stocks were left open.
+  const [showItems, setShowItemsState] = useState(() => isStockOpen(stock.id));
+  const setShowItems = (open: boolean) => {
+    setShowItemsState(open);
+    rememberStockOpen(stock.id, open);
+  };
 
   const itemsQuery = useQuery({
     queryKey: ['sacramentItems', stock.id],
@@ -999,6 +1008,7 @@ export function StockCard({ stock, churches, copy, uid, isAdmin, onRequestCreate
     mutationFn: () => createItem(buildItemPayload(itemForm, stock.id, churches)),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ['sacramentItems', stock.id] });
+      setShowItems(true); // so the new batch is in view
       setShowItemForm(false);
       setItemForm(initialItemForm);
     },
@@ -1023,6 +1033,7 @@ export function StockCard({ stock, churches, copy, uid, isAdmin, onRequestCreate
   const deleteStockMutation = useMutation({
     mutationFn: () => deleteStock(stock.id),
     onSuccess: async () => {
+      rememberStockOpen(stock.id, false);
       await qc.invalidateQueries({ queryKey: ['sacramentStocks'] });
     },
   });
@@ -1127,6 +1138,16 @@ export function StockCard({ stock, churches, copy, uid, isAdmin, onRequestCreate
             </>
           ) : (
             <>
+              {items.length > 0 && (
+                <button
+                  type="button"
+                  aria-expanded={showItems}
+                  onClick={() => setShowItems(!showItems)}
+                  className="rounded-full border border-slate-200 px-2 py-1 text-xs text-slate-500 hover:bg-slate-50"
+                >
+                  {showItems ? copy.hideBatches : copy.showBatches} ({items.length})
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setShowItemForm(v => !v)}
@@ -1204,12 +1225,10 @@ export function StockCard({ stock, churches, copy, uid, isAdmin, onRequestCreate
         </div>
       )}
 
-      {/* items table */}
-      {itemsQuery.isLoading ? (
-        <p className="text-sm text-slate-400">{copy.loading}</p>
-      ) : items.length === 0 ? (
+      {/* items table; while it loads the header has no toggle yet, and a folded card stays still */}
+      {itemsQuery.isLoading ? null : items.length === 0 ? (
         <p className="text-sm text-slate-400">{copy.noItems}</p>
-      ) : (
+      ) : showItems ? (
         <BatchTable
           items={items}
           balanceByItem={balanceByItem}
@@ -1219,7 +1238,7 @@ export function StockCard({ stock, churches, copy, uid, isAdmin, onRequestCreate
           isAdmin={isAdmin}
           onRequestCreateChurch={onRequestCreateChurch}
         />
-      )}
+      ) : null}
     </div>
   );
 }
