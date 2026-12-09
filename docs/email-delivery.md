@@ -163,6 +163,24 @@ A person waiting on the login page should not depend on retries, so:
    requests"): Firebase refuses links requested in quick succession, which is how both
    routes failed together on 2026-09-14.
 
+### From the admin panel
+
+`/admin/users` lists the signups that never confirmed their address (user
+administrators and superadmins). For each one, `listUnverifiedSignupsCallable` also
+reads `mailQueue/verification-{uid}`, so the panel says whether our confirmation
+email was sent (and when), is being retried (refusals so far, next attempt; the
+relay's last error on hover), was given up on after 24 hours, or was never queued.
+The panel refreshes every minute while any of them is pending. Firebase's fallback
+email leaves no record, so it never appears there.
+
+**Resend email** calls `resendVerificationEmailCallable`: a fresh link through the
+same queue, replacing the one still waiting, with the same quick second try. It
+shares the person's hourly allowance (6 links per account), and it cannot send
+Firebase's fallback, which needs the person's own session. The button reports
+*sent*, *refused just now and retried automatically*, *already confirmed*, or why
+nothing was sent (too many emails this hour, links requested too quickly, account
+gone).
+
 If the hosting stays unreliable, the lasting alternative is a transactional
 provider (Brevo, Resend, Mailchimp Transactional): a `sendPortalMail()` change plus
 new secrets, with SPF/DKIM added for `info@santodaime.it`.

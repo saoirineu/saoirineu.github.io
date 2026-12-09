@@ -576,6 +576,20 @@ export async function syncUserProfileForLogin(user: AuthProfileUser) {
   return upsertUser(user.uid, buildUserProfileLoginPayload(user, existingProfile, matchedMember));
 }
 
+/**
+ * The latest confirmation email the mail queue holds for an account (mailQueue is closed
+ * to clients, so the function reads it). Dates are ISO strings.
+ */
+export type ConfirmationEmailState = {
+  status: 'pending' | 'sent' | 'cancelled' | 'failed';
+  attempts: number;
+  requestedAt: string | null;
+  sentAt: string | null;
+  nextAttemptAt: string | null;
+  expiresAt: string | null;
+  lastError: string | null;
+};
+
 /** A sign-up that never confirmed its email, so it exists only in Firebase Auth. */
 export type UnverifiedSignup = {
   uid: string;
@@ -585,6 +599,8 @@ export type UnverifiedSignup = {
   createdAt: string | null;
   lastSignInAt: string | null;
   providers: string[];
+  /** null when no confirmation email was ever queued (or before the function reported it). */
+  confirmationEmail?: ConfirmationEmailState | null;
 };
 
 /**
@@ -599,6 +615,22 @@ export async function fetchUnverifiedSignups(): Promise<UnverifiedSignup[]> {
   );
   const result = await callable({});
   return result.data.accounts ?? [];
+}
+
+/** 'queued': the mail server refused it on the spot; the queue keeps retrying. */
+export type ResendConfirmationStatus = 'sent' | 'queued' | 'already-verified';
+
+/**
+ * A user administrator re-sends the confirmation link to an unconfirmed signup, through
+ * the same queue (and hourly allowance per account) as the login page.
+ */
+export async function resendConfirmationEmail(uid: string): Promise<{ status: ResendConfirmationStatus; email: string }> {
+  const callable = httpsCallable<{ uid: string }, { status: ResendConfirmationStatus; email: string }>(
+    functions,
+    'resendVerificationEmailCallable'
+  );
+  const result = await callable({ uid });
+  return result.data;
 }
 
 /**

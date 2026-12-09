@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase-admin/app';
-import { getAuth } from 'firebase-admin/auth';
+import { getAuth, type UserRecord } from 'firebase-admin/auth';
 import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
 import { onDocumentCreated, onDocumentWritten } from 'firebase-functions/v2/firestore';
@@ -1167,7 +1167,7 @@ async function assertCallerIsSuperadmin(uid: string | undefined) {
 async function assertCallerCanManageUsers(uid: string | undefined) {
   const roles = await callerSystemRoles(uid);
   if (!roles.includes('superadmin') && !roles.includes('useradmin')) {
-    throw new HttpsError('permission-denied', 'Only a user administrator can list signups.');
+    throw new HttpsError('permission-denied', 'Only a user administrator can manage signups.');
   }
 }
 
@@ -1253,8 +1253,97 @@ export const listUnverifiedSignupsCallable = onCall(async request => {
 
   // Newest signup first: the ones worth chasing are the ones that just happened.
   accounts.sort((left, right) => (right.createdAt ?? '').localeCompare(left.createdAt ?? ''));
-  return { accounts };
+
+  // Whether our confirmation email actually left. The queue is closed to clients, so the
+  // status travels with the account. Firebase's own fallback email, sent from the login
+  // page, leaves no trace here.
+  const db = getFirestore();
+  const queued = accounts.length
+    ? await db.getAll(...accounts.map(account => db.collection('mailQueue').doc(`verification-${account.uid}`)))
+    : [];
+
+  return {
+    accounts: accounts.map((account, index) => ({
+      ...account,
+      confirmationEmail: confirmationEmailState(queued[index]?.data()),
+    })),
+  };
 });
+
+const isoFromTimestamp = (value: unknown) => (value instanceof Timestamp ? value.toDate().toISOString() : null);
+
+/** The latest confirmation email queued for an account, as the admin panel shows it. */
+function confirmationEmailState(data: Record<string, unknown> | undefined) {
+  if (!data) return null;
+  const status = data.status;
+  return {
+    status: status === 'sent' || status === 'cancelled' || status === 'failed' ? status : 'pending',
+    attempts: typeof data.attempts === 'number' ? data.attempts : 0,
+    // The document is replaced by every new link, so this is when the latest one was asked for.
+    requestedAt: isoFromTimestamp(data.createdAt),
+    sentAt: isoFromTimestamp(data.sentAt),
+    nextAttemptAt: isoFromTimestamp(data.nextAttemptAt),
+    expiresAt: isoFromTimestamp(data.expiresAt),
+    lastError: typeof data.lastError === 'string' ? data.lastError : null,
+  };
+}
+
+type ConfirmationMailStatus = 'sent' | 'queued' | 'already-verified';
+
+/**
+ * Generates a confirmation link for the account and mails it through the queue. Used both
+ * when the person asks on the login page and when an administrator resends it from
+ * /admin/users, so the two share one hourly allowance per account.
+ *
+ * 'queued' means the relay refused it twice on the spot; the queue keeps retrying.
+ */
+async function mailConfirmationLink(uid: string, email: string): Promise<ConfirmationMailStatus> {
+  if (!(await consumeMailAllowance(`verify:${uid}`, 6, HOUR_MS))) {
+    throw new HttpsError(
+      'resource-exhausted',
+      'Too many confirmation emails requested. Please wait a while before trying again.',
+      { reason: 'rate-limited' }
+    );
+  }
+
+  const base = appBaseUrl.value().replace(/\/$/, '');
+
+  let link: string;
+  try {
+    link = await getAuth().generateEmailVerificationLink(email, { url: `${base}/login` });
+  } catch (error) {
+    console.error('Failed to generate the verification link', error);
+    // Firebase refuses links requested in quick succession; that is a "wait a
+    // moment", not a fault, and the login page says so.
+    if (String((error as Error)?.message ?? '').includes('TOO_MANY_ATTEMPTS_TRY_LATER')) {
+      throw new HttpsError('resource-exhausted', 'Confirmation links were requested too quickly. Please wait a few minutes.', {
+        reason: 'link-throttled',
+      });
+    }
+    throw new HttpsError('internal', 'Could not generate the confirmation link.', {
+      reason: 'link-failed',
+    });
+  }
+
+  // One queued confirmation per account: a newer link replaces an older one still
+  // waiting for the relay. Retries stop as soon as the address is confirmed, which
+  // usually happens through the Firebase email the login page sends as a fallback.
+  let outcome: QueueOutcome;
+  try {
+    outcome = await deliverOrQueue(
+      { to: email, subject: `Confirm your email — ${PORTAL_NAME}`, text: buildVerificationEmailText(link) },
+      // A second try on the spot while someone waits; after that, the schedule.
+      { kind: 'verification', id: `verification-${uid}`, guard: { type: 'emailUnverified', uid }, replace: true, retryAtOnce: true }
+    );
+  } catch (error) {
+    console.error('Failed to queue the verification email', error);
+    throw new HttpsError('unavailable', `Could not deliver the confirmation email to ${email}.`, {
+      reason: 'queue-failed',
+    });
+  }
+
+  return outcome === 'sent' ? 'sent' : outcome === 'cancelled' ? 'already-verified' : 'queued';
+}
 
 export const sendVerificationEmailCallable = onCall(
   { secrets: MAIL_SECRETS },
@@ -1264,54 +1353,42 @@ export const sendVerificationEmailCallable = onCall(
       throw new HttpsError('unauthenticated', 'Must be signed in with an email account.');
     }
 
-    const uid = request.auth?.uid ?? email;
-    if (!(await consumeMailAllowance(`verify:${uid}`, 6, HOUR_MS))) {
-      throw new HttpsError(
-        'resource-exhausted',
-        'Too many confirmation emails requested. Please wait a while before trying again.',
-        { reason: 'rate-limited' }
-      );
-    }
-
-    const base = appBaseUrl.value().replace(/\/$/, '');
-
-    let link: string;
-    try {
-      link = await getAuth().generateEmailVerificationLink(email, { url: `${base}/login` });
-    } catch (error) {
-      console.error('Failed to generate the verification link', error);
-      // Firebase refuses links requested in quick succession; that is a "wait a
-      // moment", not a fault, and the login page says so.
-      if (String((error as Error)?.message ?? '').includes('TOO_MANY_ATTEMPTS_TRY_LATER')) {
-        throw new HttpsError('resource-exhausted', 'Confirmation links were requested too quickly. Please wait a few minutes.', {
-          reason: 'link-throttled',
-        });
-      }
-      throw new HttpsError('internal', 'Could not generate the confirmation link.', {
-        reason: 'link-failed',
-      });
-    }
-
-    // One queued confirmation per account: a newer link replaces an older one still
-    // waiting for the relay. Retries stop as soon as the address is confirmed, which
-    // usually happens through the Firebase email the login page sends as a fallback.
-    let outcome: QueueOutcome;
-    try {
-      outcome = await deliverOrQueue(
-        { to: email, subject: `Confirm your email — ${PORTAL_NAME}`, text: buildVerificationEmailText(link) },
-        // A second try on the spot while the person waits; after that, the schedule.
-        { kind: 'verification', id: `verification-${uid}`, guard: { type: 'emailUnverified', uid }, replace: true, retryAtOnce: true }
-      );
-    } catch (error) {
-      console.error('Failed to queue the verification email', error);
-      throw new HttpsError('unavailable', `Could not deliver the confirmation email to ${email}.`, {
-        reason: 'queue-failed',
-      });
-    }
-
     // 'queued': not delivered yet, retried automatically. The login page then also
     // asks Firebase to send its own confirmation email.
-    const status = outcome === 'sent' ? 'sent' : outcome === 'cancelled' ? 'already-verified' : 'queued';
+    const status = await mailConfirmationLink(request.auth?.uid ?? email, email);
     return { sent: status === 'sent', status, email };
+  }
+);
+
+/**
+ * An administrator re-sends the confirmation link to an unconfirmed signup, from the
+ * /admin/users panel, when the person says it never arrived. Same email and queue as the
+ * login page, without its Firebase fallback: that needs the person's own session.
+ */
+export const resendVerificationEmailCallable = onCall(
+  { secrets: MAIL_SECRETS },
+  async request => {
+    await assertCallerCanManageUsers(request.auth?.uid);
+
+    const uid = typeof request.data?.uid === 'string' ? request.data.uid.trim() : '';
+    if (!uid) throw new HttpsError('invalid-argument', 'A uid is required.');
+
+    let account: UserRecord;
+    try {
+      account = await getAuth().getUser(uid);
+    } catch (error) {
+      if ((error as { code?: string }).code === 'auth/user-not-found') {
+        throw new HttpsError('not-found', 'This account no longer exists.', { reason: 'not-found' });
+      }
+      throw error;
+    }
+
+    const email = account.email;
+    if (!email) throw new HttpsError('failed-precondition', 'This account has no email address.', { reason: 'no-email' });
+    if (account.emailVerified) return { status: 'already-verified' as const, email };
+
+    const status = await mailConfirmationLink(uid, email);
+    console.log(`Confirmation email for ${uid} resent by administrator ${request.auth?.uid}: ${status}`);
+    return { status, email };
   }
 );

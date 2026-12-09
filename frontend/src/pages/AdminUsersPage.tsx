@@ -26,6 +26,8 @@ import {
 } from '../lib/users';
 import { formatDateTime } from '../lib/dateFormat';
 import { useAuth } from '../providers/useAuth';
+import { ConfirmationEmailStatus } from './admin/ConfirmationEmailStatus';
+import { confirmationEmailsInFlight } from './admin/confirmationEmail';
 import { DeleteUserDialog } from './admin/DeleteUserDialog';
 import { PrivilegesInfoButton, PrivilegesInfoModal } from './admin/PrivilegesInfoModal';
 import { UserProfileReviewModal } from './admin/UserProfileReviewModal';
@@ -92,7 +94,9 @@ const copyByLocale = {
       created: 'Cadastro',
       lastSignIn: 'Último acesso',
       provider: 'Origem',
-      never: 'Nunca'
+      never: 'Nunca',
+      confirmation: 'Email de confirmação',
+      hint: 'Quando o nosso email é recusado, a página de login também envia na hora a confirmação do próprio Firebase (em inglês, de noreply@sao-irineu.firebaseapp.com). Peça à pessoa que procure os dois também no spam.'
     },
     profileLabels: profileLabelsByLocale.pt
   },
@@ -154,7 +158,9 @@ const copyByLocale = {
       created: 'Signed up',
       lastSignIn: 'Last sign-in',
       provider: 'Source',
-      never: 'Never'
+      never: 'Never',
+      confirmation: 'Confirmation email',
+      hint: 'When our email is refused, the login page also sends Firebase\'s own confirmation right away (in English, from noreply@sao-irineu.firebaseapp.com). Ask the person to look for either one, spam folder included.'
     },
     profileLabels: profileLabelsByLocale.en
   },
@@ -216,7 +222,9 @@ const copyByLocale = {
       created: 'Registro',
       lastSignIn: 'Último acceso',
       provider: 'Origen',
-      never: 'Nunca'
+      never: 'Nunca',
+      confirmation: 'Correo de confirmación',
+      hint: 'Cuando nuestro correo es rechazado, la página de acceso también envía al instante la confirmación propia de Firebase (en inglés, desde noreply@sao-irineu.firebaseapp.com). Pida a la persona que busque cualquiera de los dos, también en el spam.'
     },
     profileLabels: profileLabelsByLocale.es
   },
@@ -278,7 +286,9 @@ const copyByLocale = {
       created: 'Iscrizione',
       lastSignIn: 'Ultimo accesso',
       provider: 'Origine',
-      never: 'Mai'
+      never: 'Mai',
+      confirmation: 'Email di conferma',
+      hint: 'Quando la nostra email viene rifiutata, la pagina di accesso invia subito anche la conferma di Firebase (in inglese, da noreply@sao-irineu.firebaseapp.com). Chiedi alla persona di cercarle entrambe, anche nello spam.'
     },
     profileLabels: profileLabelsByLocale.it
   }
@@ -384,7 +394,10 @@ export default function AdminUsersPage() {
   const unverifiedQuery = useQuery({
     queryKey: ['unverifiedSignups'],
     queryFn: fetchUnverifiedSignups,
-    enabled: canApproveUsers
+    enabled: canApproveUsers,
+    // While a confirmation email is still being retried, show when it finally leaves.
+    refetchInterval: query =>
+      confirmationEmailsInFlight((query.state.data ?? []).map(account => account.confirmationEmail)) ? 60_000 : false
   });
 
   const notificationSettingsQuery = useQuery({
@@ -519,6 +532,15 @@ export default function AdminUsersPage() {
 
   const unverifiedSignups = unverifiedQuery.data ?? [];
   const formatMoment = (value: string | null) => (value ? formatDateTime(value, locale) : copy.unverified.never);
+  const confirmationStatus = (account: (typeof unverifiedSignups)[number], layout: 'card' | 'table') => (
+    <ConfirmationEmailStatus
+      account={account}
+      locale={locale}
+      now={unverifiedQuery.dataUpdatedAt}
+      layout={layout}
+      onResent={() => void queryClient.invalidateQueries({ queryKey: ['unverifiedSignups'] })}
+    />
+  );
 
   const toggleRole = (uid: string, currentRoles: SystemRole[], roleToToggle: SystemRole) => {
     const selected = currentRoles.includes(roleToToggle)
@@ -690,6 +712,10 @@ export default function AdminUsersPage() {
                     <dt>{copy.unverified.provider}</dt>
                     <dd>{account.providers.join(', ') || '—'}</dd>
                   </dl>
+                  <div className="space-y-1 border-t border-amber-100 pt-2">
+                    <div className="text-xs font-medium uppercase tracking-wide text-slate-500">{copy.unverified.confirmation}</div>
+                    {confirmationStatus(account, 'card')}
+                  </div>
                   {canDeleteUsers ? (
                     <div className="flex justify-end pt-1">
                       <button
@@ -716,6 +742,7 @@ export default function AdminUsersPage() {
                     <th className="px-4 py-2 font-medium">{copy.unverified.created}</th>
                     <th className="px-4 py-2 font-medium">{copy.unverified.lastSignIn}</th>
                     <th className="px-4 py-2 font-medium">{copy.unverified.provider}</th>
+                    <th className="px-4 py-2 font-medium">{copy.unverified.confirmation}</th>
                     {canDeleteUsers ? <th className="px-4 py-2 font-medium">{copy.remove.column}</th> : null}
                   </tr>
                 </thead>
@@ -727,6 +754,7 @@ export default function AdminUsersPage() {
                       <td className="px-4 py-2 text-slate-600">{formatMoment(account.createdAt)}</td>
                       <td className="px-4 py-2 text-slate-600">{formatMoment(account.lastSignInAt)}</td>
                       <td className="px-4 py-2 text-xs text-slate-500">{account.providers.join(', ') || '—'}</td>
+                      <td className="max-w-xs px-4 py-2">{confirmationStatus(account, 'table')}</td>
                       {canDeleteUsers ? (
                         <td className="px-4 py-2">
                           <button
@@ -744,6 +772,8 @@ export default function AdminUsersPage() {
               </table>
             </div>
           ) : null}
+
+          {unverifiedSignups.length ? <p className="text-xs text-slate-500">{copy.unverified.hint}</p> : null}
         </section>
       ) : null}
 
