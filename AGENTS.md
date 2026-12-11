@@ -26,7 +26,8 @@ Agents working here should optimize for small, verified changes and preserve use
 - `make firebase-rules` deploys both Firestore and Storage rules.
 - `make deploy-functions` builds and deploys Cloud Functions.
 - `make deploy-backend` deploys Firestore rules, Storage rules, and Cloud Functions.
-- `make mailjet-secrets` pushes the Mailjet API key and secret to Secret Manager (see Safety).
+- `make mailjet-secrets` pushes the Mailjet API key, secret and webhook token to Secret Manager (see Safety).
+- `make mailjet-webhooks` points Mailjet's bounce, block, spam and unsubscribe reports at the `mailjetEvents` function.
 - `make mail-relay-secret` pushes the fallback relay's shared secret (see Safety).
 
 ## Conventions

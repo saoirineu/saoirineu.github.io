@@ -7,7 +7,7 @@
 >
 > **Implementadas:** `users`, `churches`, `beverageBatches`, `trabalhos`, `members`, `events`
 > (+ subcolecoes `registrations`/`capacity`), `users/{uid}/consents`, `sacramentItems`,
-> `sacramentStocks`, `sacramentTransactions`, `churchManagers`, `catalogs`, `icefluDonations`, `mailQueue`.
+> `sacramentStocks`, `sacramentTransactions`, `churchManagers`, `catalogs`, `icefluDonations`, `mailQueue`, `mailEvents`.
 > **Planejadas:** `pessoas`, `hinarios`, `hinos`, `conceitos`.
 > **Removidas:** `europeanGatheringRegistrations` e `europeanGatheringRooms` (cutover do Encontro
 > Europeu para `events/encontro-europeu-2026`; código e regras retirados — junho/2026).
@@ -25,6 +25,15 @@ detalhes em [email-delivery.md](email-delivery.md#the-mail-queue). Nenhum client
 - attempts, nextAttemptAt (so enquanto `pending`), expiresAt, lastError?, lastErrorAt?, sentAt?
 - createdAt, updatedAt
 - ids: `verification-{uid}` (um por conta), `{kind}-{eventId}` para gatilhos (idempotente), automatico nos demais
+
+### mailEvents (relatos de entrega do Mailjet — so Cloud Functions)
+Bounce, block, spam e unsub recebidos do Event API do Mailjet pela funcao `mailjetEvents`; detalhes em
+[email-delivery.md](email-delivery.md#mailjets-delivery-reports). Nenhum cliente le ou escreve (regra padrao).
+- event: `bounce` | `blocked` | `spam` | `unsub`; email; time (Timestamp)
+- customId, queueId, kind: o email da fila a que o relato se refere (null se nao vinculado)
+- messageGuid, error, errorRelatedTo, hardBounce, source
+- resent: null | `relay` | `failed`; resendError?; receivedAt
+- id: `{event}-{Message_GUID}` (um documento por relato, mesmo que o Mailjet repita o envio)
 
 ### users (perfil do auth)
 - uid (igual ao auth)

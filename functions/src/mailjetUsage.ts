@@ -30,12 +30,33 @@ export function mailjetUsageQuery(now: number): string {
   return `https://api.mailjet.com/v3/REST/statcounters?${params.toString()}`;
 }
 
+/** Mailjet's per-status counters, in the order the panel shows them. */
+export const MAILJET_STATUS_FIELDS = {
+  delivered: 'MessageSentCount',
+  deferred: 'MessageDeferredCount',
+  softBounced: 'MessageSoftBouncedCount',
+  hardBounced: 'MessageHardBouncedCount',
+  blocked: 'MessageBlockedCount',
+  spam: 'MessageSpamCount',
+  unsubscribed: 'MessageUnsubscribedCount',
+} as const;
+
+export type MailjetStatusCounts = Record<keyof typeof MAILJET_STATUS_FIELDS, number>;
+
 export type MailjetUsage = {
   today: number;
   last30Days: number;
   dailyLimit: number;
   monthlyLimit: number;
+  /** Where the last 30 days' messages stand now; each message counts in one status. */
+  last30DaysByStatus: MailjetStatusCounts;
 };
+
+const emptyStatusCounts = (): MailjetStatusCounts => ({
+  delivered: 0, deferred: 0, softBounced: 0, hardBounced: 0, blocked: 0, spam: 0, unsubscribed: 0,
+});
+
+const count = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0);
 
 /**
  * Adds up the daily rows. Each row's Total counts every message Mailjet took
@@ -50,19 +71,24 @@ export function summarizeMailjetUsage(body: unknown, now: number): MailjetUsage 
   const firstDay = utcDay(now - (USAGE_WINDOW_DAYS - 1) * DAY_MS);
   let todayCount = 0;
   let windowCount = 0;
+  const byStatus = emptyStatusCounts();
   for (const row of data) {
-    const record = row as { Timeslice?: unknown; Total?: unknown } | null;
+    const record = row as ({ Timeslice?: unknown; Total?: unknown } & Record<string, unknown>) | null;
     if (typeof record?.Timeslice !== 'string' || typeof record.Total !== 'number') continue;
     if (!Number.isFinite(record.Total) || record.Total < 0) continue;
     const day = record.Timeslice.slice(0, 10);
     if (day < firstDay || day > today) continue;
     windowCount += record.Total;
     if (day === today) todayCount += record.Total;
+    for (const [status, field] of Object.entries(MAILJET_STATUS_FIELDS) as [keyof MailjetStatusCounts, string][]) {
+      byStatus[status] += count(record[field]);
+    }
   }
   return {
     today: todayCount,
     last30Days: windowCount,
     dailyLimit: MAILJET_DAILY_LIMIT,
     monthlyLimit: MAILJET_MONTHLY_LIMIT,
+    last30DaysByStatus: byStatus,
   };
 }

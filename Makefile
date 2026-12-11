@@ -2,7 +2,7 @@ PORT ?= 5174
 FIREBASE_PROJECT ?= sao-irineu
 FIREBASE ?= $(shell which firebase 2>/dev/null || echo npx firebase)
 
-.PHONY: serve up aup firestore-rules storage-rules firebase-rules deploy-functions deploy-backend backup migrate-dry migrate migrate-and-clean mailjet-secrets mail-relay-secret leader-token-secret regenerate-leader-token leader-link test-rules test test-mail-queue
+.PHONY: serve up aup firestore-rules storage-rules firebase-rules deploy-functions deploy-backend backup migrate-dry migrate migrate-and-clean mailjet-secrets mailjet-webhooks mail-relay-secret leader-token-secret regenerate-leader-token leader-link test-rules test test-mail-queue
 
 serve:
 	npm --prefix frontend run dev -- --host --port $(PORT)
@@ -53,13 +53,21 @@ scripts/node_modules:
 backup: scripts/node_modules
 	node scripts/backup.js
 
-# Pushes the Mailjet credentials from the gitignored local file.
+# Pushes the Mailjet credentials, and the token its webhooks present, from the gitignored local file.
 mailjet-secrets:
-	@unset MAILJET_API_KEY MAILJET_SECRET_KEY && set -a && . docs/credentials/mailjet.env && set +a && \
+	@unset MAILJET_API_KEY MAILJET_SECRET_KEY MAILJET_WEBHOOK_TOKEN && set -a && . docs/credentials/mailjet.env && set +a && \
 	: "$${MAILJET_API_KEY:?Set MAILJET_API_KEY in docs/credentials/mailjet.env}" \
-	  "$${MAILJET_SECRET_KEY:?Set MAILJET_SECRET_KEY in docs/credentials/mailjet.env}" && \
+	  "$${MAILJET_SECRET_KEY:?Set MAILJET_SECRET_KEY in docs/credentials/mailjet.env}" \
+	  "$${MAILJET_WEBHOOK_TOKEN:?Set MAILJET_WEBHOOK_TOKEN in docs/credentials/mailjet.env}" && \
 	printf '%s' "$$MAILJET_API_KEY" | $(FIREBASE) functions:secrets:set MAILJET_API_KEY --project $(FIREBASE_PROJECT) && \
-	printf '%s' "$$MAILJET_SECRET_KEY" | $(FIREBASE) functions:secrets:set MAILJET_SECRET_KEY --project $(FIREBASE_PROJECT)
+	printf '%s' "$$MAILJET_SECRET_KEY" | $(FIREBASE) functions:secrets:set MAILJET_SECRET_KEY --project $(FIREBASE_PROJECT) && \
+	printf '%s' "$$MAILJET_WEBHOOK_TOKEN" | $(FIREBASE) functions:secrets:set MAILJET_WEBHOOK_TOKEN --project $(FIREBASE_PROJECT)
+
+# Points Mailjet's bounce, block, spam and unsubscribe reports at the mailjetEvents
+# function. Run after the functions are deployed with the same MAILJET_WEBHOOK_TOKEN.
+mailjet-webhooks:
+	@unset MAILJET_API_KEY MAILJET_SECRET_KEY MAILJET_WEBHOOK_TOKEN && set -a && . docs/credentials/mailjet.env && set +a && \
+	node scripts/mailjet-webhooks.mjs
 
 # Pushes the mail-relay shared secret. The same value must sit in
 # scripts/portal-mail/relay-config.php on the santodaime.it hosting account.

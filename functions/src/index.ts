@@ -3,7 +3,7 @@ import { getAuth, type UserRecord } from 'firebase-admin/auth';
 import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
 import { onDocumentCreated, onDocumentWritten } from 'firebase-functions/v2/firestore';
-import { onCall, HttpsError } from 'firebase-functions/v2/https';
+import { onCall, onRequest, HttpsError } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { defineSecret, defineString } from 'firebase-functions/params';
 
@@ -17,7 +17,9 @@ import { buildTransferConfirmationMail, planTransferConfirmation } from './trans
 import { describeSendError, type MailGuard } from './mailQueue';
 import { createMailQueue, type PortalMail, type QueueOutcome } from './mailQueueRuntime';
 import { assertMailjetSuccess, buildMailjetPayload } from './mailjet';
-import { mailjetUsageQuery, summarizeMailjetUsage } from './mailjetUsage';
+import { mailjetUsageQuery, summarizeMailjetUsage, USAGE_WINDOW_DAYS } from './mailjetUsage';
+import { mailEventId, parseMailjetEvents, shouldResendViaRelay, webhookAuthorized } from './mailjetEvents';
+import { summarizeQueue } from './mailHealth';
 import { withDeliveryFooter } from './mailFooter';
 import { PartialDeliveryError, routeGroups, type Delivery, type MailRoute } from './mailRouting';
 
@@ -25,6 +27,8 @@ initializeApp();
 
 const mailjetApiKey = defineSecret('MAILJET_API_KEY');
 const mailjetSecretKey = defineSecret('MAILJET_SECRET_KEY');
+// Shared with Mailjet's Event API callbacks (see `make mailjet-webhooks`).
+const mailjetWebhookToken = defineSecret('MAILJET_WEBHOOK_TOKEN');
 const mailRelayToken = defineSecret('MAIL_RELAY_TOKEN');
 // Endpoint on the santodaime.it hosting account (see scripts/portal-mail/).
 const MAIL_RELAY_URL = 'https://www.santodaime.it/portal-mail/relay.php';
@@ -1438,6 +1442,95 @@ export const mailjetUsageCallable = onCall({ secrets: [mailjetApiKey, mailjetSec
     console.warn(`MAILJET_USAGE_FAILED ${describeSendError(error)}`);
     throw new HttpsError('unavailable', 'Mailjet statistics are unavailable right now.');
   }
+});
+
+/**
+ * Mailjet's Event API posts every bounce, block, spam complaint and unsubscribe here
+ * (registered by `make mailjet-webhooks`). Each report becomes one mailEvents document,
+ * linked to its queued email through the CustomID. A block that is not about spam sends
+ * that recipient the email again through the relay. Answers 200 once the reports are
+ * stored, so Mailjet stops retrying; a retried report finds its document and is skipped.
+ */
+export const mailjetEvents = onRequest(
+  { secrets: [mailjetWebhookToken, mailRelayToken], timeoutSeconds: 60 },
+  async (request, response) => {
+    if (request.method !== 'POST') {
+      response.status(405).send('POST only');
+      return;
+    }
+    if (!webhookAuthorized(request.get('authorization'), request.query.token, mailjetWebhookToken.value())) {
+      response.status(401).send('unauthorized');
+      return;
+    }
+
+    const db = getFirestore();
+    for (const event of parseMailjetEvents(request.body)) {
+      const queued = event.customId ? await db.collection('mailQueue').doc(event.customId).get() : null;
+      const mail = queued?.exists ? queued.data() : undefined;
+      const ref = db.collection('mailEvents').doc(mailEventId(event));
+      try {
+        await ref.create({
+          ...event,
+          time: Timestamp.fromMillis(event.time),
+          queueId: mail ? event.customId : null,
+          kind: typeof mail?.kind === 'string' ? mail.kind : null,
+          resent: null,
+          receivedAt: FieldValue.serverTimestamp(),
+        });
+      } catch (error) {
+        // gRPC ALREADY_EXISTS: Mailjet retried a report that is already stored.
+        if ((error as { code?: unknown }).code === 6) continue;
+        throw error;
+      }
+      const detail = [event.errorRelatedTo, event.error, event.source].filter(Boolean).join(' / ') || 'no detail';
+      console.warn(`MAIL_EVENT_${event.event.toUpperCase()} ${mail ? event.customId : 'unlinked'}: ${detail}`);
+
+      const expiresAt = mail?.expiresAt instanceof Timestamp ? mail.expiresAt.toMillis() : 0;
+      if (!mail || !shouldResendViaRelay(event) || mail.status !== 'sent' || expiresAt < Date.now()) continue;
+      try {
+        await sendViaMailRelay({ to: [event.email], subject: String(mail.subject), text: withDeliveryFooter(String(mail.text)) });
+        await ref.update({ resent: 'relay' });
+        console.log(`MAIL_RESENT_VIA_RELAY ${event.customId}`);
+      } catch (error) {
+        const reason = describeSendError(error);
+        await ref.update({ resent: 'failed', resendError: reason });
+        console.warn(`MAIL_RESEND_FAILED ${event.customId}: ${reason}`);
+      }
+    }
+    response.status(200).send('ok');
+  }
+);
+
+/** The details behind the /admin/users email panel: the queue's last 30 days and Mailjet's latest reports. */
+export const mailDeliveryLogCallable = onCall(async request => {
+  await assertCallerCanManageUsers(request.auth?.uid);
+
+  const now = Date.now();
+  const db = getFirestore();
+  const [queued, events] = await Promise.all([
+    db.collection('mailQueue').where('createdAt', '>=', Timestamp.fromMillis(now - USAGE_WINDOW_DAYS * 24 * HOUR_MS)).get(),
+    db.collection('mailEvents').orderBy('time', 'desc').limit(30).get(),
+  ]);
+  return {
+    queue: summarizeQueue(queued.docs.map(doc => doc.data())),
+    events: events.docs.map(doc => {
+      const data = doc.data();
+      const textOrNull = (value: unknown) => (typeof value === 'string' ? value : null);
+      return {
+        id: doc.id,
+        event: textOrNull(data.event),
+        email: textOrNull(data.email),
+        at: isoFromTimestamp(data.time),
+        kind: textOrNull(data.kind),
+        error: textOrNull(data.error),
+        errorRelatedTo: textOrNull(data.errorRelatedTo),
+        hardBounce: typeof data.hardBounce === 'boolean' ? data.hardBounce : null,
+        source: textOrNull(data.source),
+        resent: data.resent === 'relay' || data.resent === 'failed' ? data.resent : null,
+      };
+    }),
+    fetchedAt: new Date(now).toISOString(),
+  };
 });
 
 const isoFromTimestamp = (value: unknown) => (value instanceof Timestamp ? value.toDate().toISOString() : null);

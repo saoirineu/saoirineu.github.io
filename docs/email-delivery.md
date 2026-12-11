@@ -80,14 +80,28 @@ A redeploy makes the functions pick up the new secret versions. If the previous
 credentials are still valid, retire them after confirming that the new versions
 send successfully. Keep key values out of logs and git.
 
-## Mailjet usage
+## Email health panel
 
-User administrators see a "Mailjet usage" panel in /admin/users with today's
-messages against the daily allowance and the last 30 days against the monthly
-one. `mailjetUsageCallable` reads Mailjet's daily counters
+User administrators see an "Email: sending and delivery" panel in /admin/users.
+
+- **Usage.** Today's Mailjet messages against the daily allowance, and the last
+  30 days against the monthly one.
+- **Mailjet's statuses.** Where the last 30 days' messages stand now: delivered,
+  waiting on the recipient's server (deferred), soft or hard bounced, blocked,
+  reported as spam, unsubscribed. A green or amber line says whether any of them
+  is a delivery problem.
+- **Details** (a dialog, loaded on first open):
+  - what the mail queue did with the last 30 days' emails;
+  - how many recipients each route reached;
+  - Mailjet's 30 latest bounce, block, spam and unsubscribe reports. Each report
+    shows the address, the kind of email, what it means and Mailjet's own reason.
+
+`mailjetUsageCallable` reads Mailjet's daily counters
 (`GET /v3/REST/statcounters`, `CounterResolution=Day`) on each load, so messages
-sent outside the portal count too. The callable adds up each day's `Total`,
-which counts every message Mailjet accepted, whatever happened to it next.
+sent outside the portal count too. The usage bars add up each day's `Total`,
+which counts every message Mailjet accepted, whatever happened to it next. The
+status counts add up the `Message…Count` fields. `mailDeliveryLogCallable`
+reads `mailQueue` and `mailEvents`, which are both closed to clients.
 
 - Mailjet's API reports neither the plan nor the reset date. The allowance
   (200 a day, 6,000 a month on the free plan) lives in
@@ -95,10 +109,37 @@ which counts every message Mailjet accepted, whatever happened to it next.
 - The days are UTC days, as in Mailjet's statistics. Mailjet counts its month
   from the account's renewal date, so the panel shows the last 30 days, which
   never count less than Mailjet's own month.
-- Any refusal from Mailjet sends that attempt to the relay, but a message that
-  Mailjet accepts and then holds is not retried elsewhere. Nobody has checked
-  yet whether Mailjet refuses or holds messages once the allowance is used up,
-  so act on the "Close to the limit" badge before it gets there.
+- Any refusal from Mailjet sends that attempt to the other route, but a message
+  that Mailjet accepts and then holds is not retried elsewhere. Nobody has
+  checked yet whether Mailjet refuses or holds messages once the allowance is
+  used up, so act on the "Close to the limit" badge before it gets there.
+
+## Mailjet's delivery reports
+
+Mailjet's Event API posts every **bounce**, **block**, **spam** complaint and
+**unsub**scribe to the `mailjetEvents` HTTP function. `make mailjet-webhooks`
+registers the four callbacks, grouped (`Version: 2`), at
+`https://us-central1-sao-irineu.cloudfunctions.net/mailjetEvents`. The URL
+carries `MAILJET_WEBHOOK_TOKEN` as Basic auth credentials, which keeps it out of
+request logs. The function refuses any other caller with 401.
+
+- Each report becomes one `mailEvents` document, with the id
+  `{event}-{Message_GUID}`, so a report Mailjet retries is stored once. Every
+  Mailjet message carries its queue id as `CustomID`, which links the report to
+  its email (`queueId`, `kind`).
+- A **block** that is not about spam or an unknown user sends that recipient
+  the email again through the relay, if the email was sent and has not expired.
+  The report records `resent: 'relay'` or `'failed'`.
+- Logs: `MAIL_EVENT_BOUNCE|BLOCKED|SPAM|UNSUB {queueId}`,
+  `MAIL_RESENT_VIA_RELAY`, `MAIL_RESEND_FAILED`.
+- Gmail does not report spam-folder placement or complaints per message. Spam
+  reports come from Outlook/Hotmail, Yahoo and other feedback loops. Gmail's
+  aggregate view is Google Postmaster Tools, which needs a DNS verification and
+  shows little at the portal's volume.
+
+To rotate the token: change `MAILJET_WEBHOOK_TOKEN` in
+`docs/credentials/mailjet.env`, run `make mailjet-secrets`, redeploy the
+functions, then run `make mailjet-webhooks`.
 
 ## Why not SMTP
 
