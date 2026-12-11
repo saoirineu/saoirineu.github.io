@@ -1,4 +1,4 @@
-import type { IcefluQuotaRates } from '../../lib/icefluQuota';
+import { owesQuota, type QuotaCatalog, type WorkQuotaRates } from '../../lib/icefluQuota';
 import type { SacramentItem, SacramentStock } from '../../lib/sacrament';
 import type { Work, WorkInput } from '../../lib/works';
 import { OTHER_WORK_TYPE_ID, type WorkType } from '../../lib/workTypes';
@@ -189,8 +189,8 @@ export function isOfficialCalendar(
 /**
  * Builds the record from a form that passed validateWorkForm. The batch is resolved
  * from the church's options; a record whose batch is no longer offered (its stock
- * was unlinked since) keeps the batch it was saved with. `rates` are the ICEFLU
- * rates in force, which only a new record takes: an existing one keeps its own.
+ * was unlinked since) keeps the batch it was saved with. `rates` are those in force
+ * for the church's category, which only a new record takes: an existing one keeps its own.
  */
 export function buildWorkInput(args: {
   form: WorkFormState;
@@ -198,7 +198,7 @@ export function buildWorkInput(args: {
   workTypes: readonly WorkType[];
   otherLabel: string;
   sacramentOptions: readonly SacramentOption[];
-  rates: IcefluQuotaRates;
+  rates: WorkQuotaRates;
   existing?: Work;
 }): WorkInput {
   const { form, churchName, workTypes, otherLabel, sacramentOptions, rates, existing } = args;
@@ -249,54 +249,87 @@ export function buildWorkInput(args: {
 export type WorkQuota = {
   /** The share of the contributions collected. */
   share: number;
-  /** Members charged the member rate: the ICEFLU members at an official-calendar work, else none. */
-  members: number;
-  /** People charged the visitor rate: the visitors, or every participant outside the official calendar. */
+  /** People charged `initiatedRate`: ICEFLU members, or fardados at a church joining ICEFLU. */
+  initiated: number;
+  initiatedRate: number;
+  /** People charged `visitorRate`. */
   visitors: number;
-  /** members × member rate + visitors × visitor rate. */
+  visitorRate: number;
+  /** A record saved before church categories, outside the official calendar, charged everyone as a visitor. */
+  everyoneAsVisitors: boolean;
+  /** initiated × initiated rate + visitors × visitor rate. */
   minimum: number;
   /** What the church owes: the share, but no less than the minimum. */
   owed: number;
 };
 
-export type WorkQuotaPreview = { [K in keyof WorkQuota]: number | null };
+export type WorkQuotaPreview = {
+  share: number | null;
+  initiated: number | null;
+  /** Null for an ICEFLU church until the work type says whether it is in the official calendar. */
+  initiatedRate: number | null;
+  visitors: number | null;
+  visitorRate: number;
+  everyoneAsVisitors: boolean;
+  minimum: number | null;
+  owed: number | null;
+};
+
+type OwingRates = Exclude<WorkQuotaRates, { category: 'other' }>;
 
 function roundCents(value: number) {
   return Math.round(value * 100) / 100;
 }
 
-function shareOf(collected: number, rates: IcefluQuotaRates) {
+function shareOf(collected: number, rates: OwingRates) {
   return roundCents((collected * rates.sharePercent) / 100);
 }
 
 /**
- * Who the minimum counts, at which rate. Official-calendar works charge members and
- * visitors their own rates; any other work charges every participant the visitor rate.
+ * The minimum's rates for a work. ICEFLU churches pay a member rate that depends on the
+ * official calendar, churches joining ICEFLU a rate per fardado; both pay the visitor
+ * rate for everyone else. Records from before categories charged members only at
+ * official-calendar works, and everyone as a visitor at any other.
  */
-export function minimumHeads(total: number, initiated: number, officialCalendar: boolean) {
-  return officialCalendar
-    ? { members: initiated, visitors: Math.max(0, total - initiated) }
-    : { members: 0, visitors: total };
+export function minimumRates(rates: OwingRates, officialCalendar: boolean) {
+  switch (rates.category) {
+    case 'iceflu':
+      return {
+        initiatedRate: officialCalendar ? rates.memberOfficialRate : rates.memberOtherRate,
+        visitorRate: rates.visitorRate,
+        everyoneAsVisitors: false
+      };
+    case 'approaching':
+      return { initiatedRate: rates.fardatoRate, visitorRate: rates.visitorRate, everyoneAsVisitors: false };
+    case 'legacy':
+      return { initiatedRate: rates.memberRate, visitorRate: rates.visitorRate, everyoneAsVisitors: !officialCalendar };
+  }
 }
 
-function minimumOf(heads: { members: number; visitors: number }, rates: IcefluQuotaRates) {
-  return roundCents(heads.members * rates.memberRate + heads.visitors * rates.visitorRate);
+export function minimumHeads(total: number, initiated: number, everyoneAsVisitors: boolean) {
+  return everyoneAsVisitors
+    ? { initiated: 0, visitors: total }
+    : { initiated, visitors: Math.max(0, total - initiated) };
 }
 
+/** Null for a non-ICEFLU church, which owes ICEFLU Brazil nothing. */
 export function computeWorkQuota(args: {
   collected: number;
   total: number;
   initiated: number;
   officialCalendar: boolean;
-  rates: IcefluQuotaRates;
-}): WorkQuota {
-  const share = shareOf(args.collected, args.rates);
-  const heads = minimumHeads(args.total, args.initiated, args.officialCalendar);
-  const minimum = minimumOf(heads, args.rates);
-  return { share, ...heads, minimum, owed: Math.max(share, minimum) };
+  rates: WorkQuotaRates;
+}): WorkQuota | null {
+  const { rates } = args;
+  if (!owesQuota(rates)) return null;
+  const share = shareOf(args.collected, rates);
+  const applied = minimumRates(rates, args.officialCalendar);
+  const heads = minimumHeads(args.total, args.initiated, applied.everyoneAsVisitors);
+  const minimum = roundCents(heads.initiated * applied.initiatedRate + heads.visitors * applied.visitorRate);
+  return { share, ...heads, ...applied, minimum, owed: Math.max(share, minimum) };
 }
 
-export function workQuota(work: Pick<Work, 'attendees' | 'contributions' | 'officialCalendar' | 'icefluQuota'>): WorkQuota {
+export function workQuota(work: Pick<Work, 'attendees' | 'contributions' | 'officialCalendar' | 'icefluQuota'>): WorkQuota | null {
   return computeWorkQuota({
     collected: work.contributions.collected,
     total: work.attendees.total,
@@ -306,27 +339,93 @@ export function workQuota(work: Pick<Work, 'attendees' | 'contributions' | 'offi
   });
 }
 
-/** Preview each amount as soon as its own inputs are valid. A missing work type has no calendar classification yet. */
-export function formWorkQuota(form: WorkFormState, officialCalendar: boolean | null, rates: IcefluQuotaRates): WorkQuotaPreview {
+/**
+ * Preview each amount as soon as its own inputs are valid; null for a non-ICEFLU church.
+ * A missing work type has no calendar classification yet.
+ */
+export function formWorkQuota(form: WorkFormState, officialCalendar: boolean | null, rates: WorkQuotaRates): WorkQuotaPreview | null {
+  if (!owesQuota(rates)) return null;
   const collected = parseDecimal(form.contributionsCollected);
   const share = collected === null ? null : shareOf(collected, rates);
+  // An approaching church's rates do not depend on the calendar.
+  const applied = officialCalendar === null
+    ? (rates.category === 'approaching' ? minimumRates(rates, false) : null)
+    : minimumRates(rates, officialCalendar);
   const total = parseCount(form.totalAttendees);
   const initiated = parseCount(form.initiatedAttendees);
-  const heads = officialCalendar === null || total === null || initiated === null || initiated > total
+  const heads = applied === null || total === null || initiated === null || initiated > total
     ? null
-    : minimumHeads(total, initiated, officialCalendar);
-  const minimum = heads === null ? null : minimumOf(heads, rates);
+    : minimumHeads(total, initiated, applied.everyoneAsVisitors);
+  const minimum = heads === null || applied === null
+    ? null
+    : roundCents(heads.initiated * applied.initiatedRate + heads.visitors * applied.visitorRate);
   const owed = share === null || minimum === null ? null : Math.max(share, minimum);
-  return { share, members: heads?.members ?? null, visitors: heads?.visitors ?? null, minimum, owed };
+  return {
+    share,
+    initiated: heads?.initiated ?? null,
+    initiatedRate: applied?.initiatedRate ?? null,
+    visitors: heads?.visitors ?? null,
+    visitorRate: applied?.visitorRate ?? rates.visitorRate,
+    everyoneAsVisitors: applied?.everyoneAsVisitors ?? false,
+    minimum,
+    owed
+  };
 }
 
-/** The admin's rates, or null unless the share is a percentage up to 100 and both minimums are amounts. */
-export function parseQuotaRates(sharePercent: string, memberRate: string, visitorRate: string): IcefluQuotaRates | null {
-  const share = parseDecimal(sharePercent);
-  const member = parseDecimal(memberRate);
-  const visitor = parseDecimal(visitorRate);
-  if (share === null || share > 100 || member === null || visitor === null) return null;
-  return { sharePercent: share, memberRate: member, visitorRate: visitor };
+/** Whom the `initiated` count holds for these rates: ICEFLU members, or fardados. */
+export function initiatedKind(rates: WorkQuotaRates): 'member' | 'fardato' {
+  return rates.category === 'iceflu' || rates.category === 'legacy' ? 'member' : 'fardato';
+}
+
+export type QuotaCatalogForm = {
+  sharePercent: string;
+  icefluMemberOfficialRate: string;
+  icefluMemberOtherRate: string;
+  icefluVisitorRate: string;
+  approachingFardatoRate: string;
+  approachingVisitorRate: string;
+  transportLitreRate: string;
+  transportGelKgRate: string;
+};
+
+export function quotaCatalogToForm(catalog: QuotaCatalog): QuotaCatalogForm {
+  return {
+    sharePercent: String(catalog.sharePercent),
+    icefluMemberOfficialRate: String(catalog.iceflu.memberOfficialRate),
+    icefluMemberOtherRate: String(catalog.iceflu.memberOtherRate),
+    icefluVisitorRate: String(catalog.iceflu.visitorRate),
+    approachingFardatoRate: String(catalog.approaching.fardatoRate),
+    approachingVisitorRate: String(catalog.approaching.visitorRate),
+    transportLitreRate: String(catalog.transport.litreRate),
+    transportGelKgRate: String(catalog.transport.gelKgRate)
+  };
+}
+
+/** The admin's amounts, or null unless the share is a percentage up to 100 and every rate is an amount. */
+export function parseQuotaCatalog(form: QuotaCatalogForm): QuotaCatalog | null {
+  const amount = (key: keyof QuotaCatalogForm) => parseDecimal(form[key]);
+  const share = amount('sharePercent');
+  const rates = {
+    memberOfficialRate: amount('icefluMemberOfficialRate'),
+    memberOtherRate: amount('icefluMemberOtherRate'),
+    icefluVisitorRate: amount('icefluVisitorRate'),
+    fardatoRate: amount('approachingFardatoRate'),
+    approachingVisitorRate: amount('approachingVisitorRate'),
+    litreRate: amount('transportLitreRate'),
+    gelKgRate: amount('transportGelKgRate')
+  };
+  if (share === null || share > 100) return null;
+  if (Object.values(rates).some(value => value === null)) return null;
+  return {
+    sharePercent: share,
+    iceflu: {
+      memberOfficialRate: rates.memberOfficialRate as number,
+      memberOtherRate: rates.memberOtherRate as number,
+      visitorRate: rates.icefluVisitorRate as number
+    },
+    approaching: { fardatoRate: rates.fardatoRate as number, visitorRate: rates.approachingVisitorRate as number },
+    transport: { litreRate: rates.litreRate as number, gelKgRate: rates.gelKgRate as number }
+  };
 }
 
 // ─── display ───────────────────────────────────────────────────────────────────
@@ -370,9 +469,8 @@ export function summarizeWorks(works: readonly Work[]): WorkTotals {
       totals.initiated += work.attendees.initiated;
       if (work.sacrament?.unit === 'kg') totals.kg += work.sacrament.quantity;
       else if (work.sacrament) totals.liters += work.sacrament.quantity;
-      const quota = workQuota(work);
       totals.collected += work.contributions.collected;
-      totals.quota += quota.owed;
+      totals.quota += workQuota(work)?.owed ?? 0;
       return totals;
     },
     { count: 0, attendees: 0, initiated: 0, liters: 0, kg: 0, collected: 0, quota: 0 }

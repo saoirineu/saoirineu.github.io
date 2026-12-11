@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 
 import type { ChurchManager } from '../../lib/churchManagers';
-import type { IcefluQuotaRates } from '../../lib/icefluQuota';
+import { owesQuota, type QuotaCatalog, type WorkQuotaRates } from '../../lib/icefluQuota';
 import type { UserProfile } from '../../lib/users';
 import type { Work, WorkReviewStatus } from '../../lib/works';
 import { OTHER_WORK_TYPE_ID, newWorkTypeId, type WorkType, type WorkTypeCatalog } from '../../lib/workTypes';
@@ -18,9 +18,11 @@ import {
   formatPercent,
   formatWorkDate,
   formWorkQuota,
+  initiatedKind,
   isOfficialCalendar,
   parseDecimal,
-  parseQuotaRates,
+  parseQuotaCatalog,
+  quotaCatalogToForm,
   sacramentItemLabel,
   sacramentUnit,
   summarizeWorks,
@@ -31,6 +33,7 @@ import {
   type SacramentOption,
   type WorkFilter,
   type WorkFormError,
+  type QuotaCatalogForm,
   type WorkFormState,
   type WorkQuotaPreview
 } from './form';
@@ -76,15 +79,62 @@ function ContributionValue({ id, label, value, computedLabel, hint, emphasized =
   );
 }
 
-/** Show the rates even while the figures needed for the share or minimum are missing. */
+/** The label of the `initiated` count for these rates: ICEFLU members, or fardados. */
+function initiatedLabel(copy: WorksCopy, rates: WorkQuotaRates) {
+  return initiatedKind(rates) === 'member' ? copy.initiatedAttendees : copy.initiatedFardati;
+}
+
+/** The minimum's breakdown, e.g. "minimum €20 × 11 members + €25 × 7 visitors". */
+function minimumText(copy: WorksCopy, numberLocale: string, rates: WorkQuotaRates, quota: {
+  initiated: number;
+  initiatedRate: number;
+  visitors: number;
+  visitorRate: number;
+  everyoneAsVisitors: boolean;
+}) {
+  return copy.minimumFor(
+    formatEuro(quota.initiatedRate, numberLocale),
+    quota.initiated,
+    formatEuro(quota.visitorRate, numberLocale),
+    quota.visitors,
+    quota.everyoneAsVisitors ? 'everyone' : initiatedKind(rates)
+  );
+}
+
+/**
+ * Show the rates even while the figures needed for the share or minimum are missing.
+ * The member rate of an ICEFLU church depends on the calendar, so until the work type is
+ * chosen both are shown.
+ */
 function QuotaBreakdown({ copy, numberLocale, quota, rates, officialCalendar }: {
   copy: WorksCopy;
   numberLocale: string;
-  quota: WorkQuotaPreview;
-  rates: IcefluQuotaRates;
-  officialCalendar: boolean;
+  quota: WorkQuotaPreview | null;
+  rates: WorkQuotaRates;
+  officialCalendar: boolean | null;
 }) {
+  if (quota === null || rates.category === 'other') {
+    return <p className="rounded-lg bg-slate-100 px-3 py-2 text-xs text-slate-600">{copy.noQuota}</p>;
+  }
   const euro = (amount: number | null) => amount === null ? '—' : formatEuro(amount, numberLocale);
+  const initiatedRate = (() => {
+    switch (rates.category) {
+      case 'iceflu':
+        return {
+          label: copy.memberRate,
+          value: quota.initiatedRate === null
+            ? `${euro(rates.memberOfficialRate)} / ${euro(rates.memberOtherRate)}`
+            : euro(quota.initiatedRate),
+          hint: officialCalendar === null
+            ? copy.memberRateBoth(euro(rates.memberOfficialRate), euro(rates.memberOtherRate))
+            : officialCalendar ? copy.memberRateOfficialHint : copy.memberRateOtherHint
+        };
+      case 'approaching':
+        return { label: copy.fardatoRate, value: euro(rates.fardatoRate), hint: undefined };
+      case 'legacy':
+        return { label: copy.memberRate, value: euro(rates.memberRate), hint: copy.memberRateOfficialHint };
+    }
+  })();
   return (
     <>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -103,30 +153,24 @@ function QuotaBreakdown({ copy, numberLocale, quota, rates, officialCalendar }: 
         <div className="hidden sm:block" />
         <ContributionValue
           id="work-member-rate"
-          label={copy.memberRate}
-          value={formatEuro(rates.memberRate, numberLocale)}
-          hint={copy.memberRateHint}
+          label={initiatedRate.label}
+          value={initiatedRate.value}
+          hint={initiatedRate.hint}
         />
         <ContributionValue
           id="work-visitor-rate"
           label={copy.visitorRate}
-          value={formatEuro(rates.visitorRate, numberLocale)}
-          hint={copy.visitorRateHint}
+          value={euro(rates.visitorRate)}
+          hint={rates.category === 'legacy' ? copy.visitorRateLegacyHint : copy.visitorRateHint}
         />
         <ContributionValue
           id="work-minimum-quota"
           label={copy.minimumQuota}
           value={euro(quota.minimum)}
           computedLabel={copy.computed}
-          hint={quota.members === null || quota.visitors === null
+          hint={quota.initiated === null || quota.visitors === null || quota.initiatedRate === null
             ? copy.minimumPending
-            : copy.minimumFor(
-              formatEuro(rates.memberRate, numberLocale),
-              quota.members,
-              formatEuro(rates.visitorRate, numberLocale),
-              quota.visitors,
-              officialCalendar
-            )}
+            : minimumText(copy, numberLocale, rates, { ...quota, initiated: quota.initiated, initiatedRate: quota.initiatedRate, visitors: quota.visitors })}
         />
         <div className="sm:col-span-3">
           <ContributionValue
@@ -156,8 +200,8 @@ type WorkRecordFormProps = {
   workTypes: WorkType[];
   sacramentOptions: SacramentOption[];
   sacramentLoading: boolean;
-  /** The record's own rates when editing, the ones in force otherwise. */
-  quotaRates: IcefluQuotaRates;
+  /** The record's own rates when editing, those in force for the church's category otherwise. */
+  quotaRates: WorkQuotaRates;
   editing: Work | null;
   today: string;
   saving: boolean;
@@ -190,7 +234,8 @@ export function WorkRecordForm({
   const has = (...keys: WorkFormError[]) => keys.some(key => errors.includes(key));
   const whites = whiteAttendees(form);
   const officialCalendar = isOfficialCalendar(form.workTypeId, workTypes, editing ?? undefined);
-  const quota = formWorkQuota(form, form.workTypeId ? officialCalendar : null, quotaRates);
+  const calendar = form.workTypeId ? officialCalendar : null;
+  const quota = formWorkQuota(form, calendar, quotaRates);
   const activeTypes = workTypes.filter(type => type.active);
   // A record keeps its type even after an admin deactivates or renames it.
   const retiredType = editing && form.workTypeId === editing.workTypeId && form.workTypeId !== OTHER_WORK_TYPE_ID
@@ -331,7 +376,7 @@ export function WorkRecordForm({
             <FieldError copy={copy} errors={errors} keys={['totalAttendees']} />
           </div>
           <div>
-            <label className={labelCls()} htmlFor="work-initiated">{copy.initiatedAttendees}</label>
+            <label className={labelCls()} htmlFor="work-initiated">{initiatedLabel(copy, quotaRates)}</label>
             <input
               id="work-initiated"
               type="number"
@@ -339,12 +384,10 @@ export function WorkRecordForm({
               step="1"
               inputMode="numeric"
               className={inputCls(`w-full ${errorCls(has('initiatedAttendees', 'initiatedAboveTotal'))}`)}
-              aria-describedby="work-initiated-hint"
               value={form.initiatedAttendees}
               onChange={event => setField('initiatedAttendees', event.target.value)}
             />
             <FieldError copy={copy} errors={errors} keys={['initiatedAttendees', 'initiatedAboveTotal']} />
-            <p id="work-initiated-hint" className="mt-0.5 text-xs text-slate-500">{copy.initiatedAttendeesHint}</p>
           </div>
           <div>
             <span className={labelCls()}>{copy.whiteAttendees} <span className="font-normal text-slate-400">({copy.computed})</span></span>
@@ -418,7 +461,7 @@ export function WorkRecordForm({
           numberLocale={numberLocale}
           quota={quota}
           rates={quotaRates}
-          officialCalendar={officialCalendar}
+          officialCalendar={calendar}
         />
       </FormSection>
 
@@ -490,6 +533,11 @@ export function WorkRecordList({
   const { locale } = useSiteLocale();
   const visible = filterWorks(works, filter);
   const totals = summarizeWorks(visible);
+  // Members and fardados are summed together; the label says which the list holds.
+  const kinds = new Set(visible.map(work => initiatedKind(work.icefluQuota)));
+  const initiatedTotalLabel = kinds.size > 1
+    ? copy.initiatedMixed
+    : kinds.has('fardato') ? copy.initiatedFardati : copy.initiatedAttendees;
   const years = workYears(works);
   const daimeTotal = [
     totals.liters ? formatQuantity(totals.liters, 'L') : '',
@@ -544,7 +592,7 @@ export function WorkRecordList({
         <>
           <div className="grid grid-cols-2 gap-3 rounded-xl border border-[color:var(--brand-sand)] bg-[rgba(247,244,234,0.6)] p-3 text-sm sm:grid-cols-3">
             <Figure label={copy.totals} value={`${totals.count} ${copy.works}`} />
-            <Figure label={copy.totalAttendees} value={`${totals.attendees} (${copy.initiatedAttendees} ${totals.initiated})`} />
+            <Figure label={copy.totalAttendees} value={`${totals.attendees} (${initiatedTotalLabel} ${totals.initiated})`} />
             <Figure label={copy.sacramentItem} value={daimeTotal} />
             <Figure label={copy.contributionsCollected} value={formatEuro(totals.collected, numberLocale)} />
             <Figure label={copy.icefluBrazilQuota} value={formatEuro(totals.quota, numberLocale)} />
@@ -580,7 +628,7 @@ export function WorkRecordList({
                   <div className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
                     <Figure label={copy.totalAttendees} value={work.attendees.total} />
                     <Figure
-                      label={`${copy.initiatedAttendees} / ${copy.whiteAttendees}`}
+                      label={`${initiatedLabel(copy, work.icefluQuota)} / ${copy.whiteAttendees}`}
                       value={`${work.attendees.initiated} / ${Math.max(0, work.attendees.total - work.attendees.initiated)}`}
                     />
                     <Figure
@@ -592,18 +640,14 @@ export function WorkRecordList({
                     <Figure label={copy.contributionsCollected} value={formatEuro(work.contributions.collected, numberLocale)} />
                     <Figure
                       label={copy.icefluBrazilQuota}
-                      value={(
+                      value={quota === null || !owesQuota(work.icefluQuota) ? (
+                        <span className="text-xs font-normal text-slate-500">{copy.noQuota}</span>
+                      ) : (
                         <>
                           {formatEuro(quota.owed, numberLocale)}
                           <span className="block text-[11px] font-normal text-slate-400">
                             {quota.minimum > quota.share
-                              ? copy.minimumFor(
-                                formatEuro(work.icefluQuota.memberRate, numberLocale),
-                                quota.members,
-                                formatEuro(work.icefluQuota.visitorRate, numberLocale),
-                                quota.visitors,
-                                work.officialCalendar
-                              )
+                              ? minimumText(copy, numberLocale, work.icefluQuota, quota)
                               : copy.shareOfCollected(formatPercent(work.icefluQuota.sharePercent, numberLocale))}
                           </span>
                         </>
@@ -814,25 +858,65 @@ export function ChurchManagersPanel({ copy, managers, users, churches, loading, 
 
 type IcefluQuotaPanelProps = {
   copy: WorksCopy;
-  rates: IcefluQuotaRates | undefined;
+  catalog: QuotaCatalog | undefined;
   saving: boolean;
   saved: boolean;
   error: boolean;
-  onSave: (rates: IcefluQuotaRates) => void;
+  onSave: (catalog: QuotaCatalog) => void;
 };
 
-export function IcefluQuotaPanel({ copy, rates, saving, saved, error, onSave }: IcefluQuotaPanelProps) {
-  const [sharePercent, setSharePercent] = useState(rates ? String(rates.sharePercent) : '');
-  const [memberRate, setMemberRate] = useState(rates ? String(rates.memberRate) : '');
-  const [visitorRate, setVisitorRate] = useState(rates ? String(rates.visitorRate) : '');
+function AmountField({ id, label, hint, value, invalid, onChange }: {
+  id: string;
+  label: string;
+  hint?: string;
+  value: string;
+  invalid: boolean;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div>
+      <label className={labelCls()} htmlFor={id}>{label}</label>
+      <input
+        id={id}
+        type="text"
+        inputMode="decimal"
+        className={inputCls(`w-full ${errorCls(invalid)}`)}
+        value={value}
+        onChange={event => onChange(event.target.value)}
+      />
+      {hint ? <p className="mt-0.5 text-xs text-slate-500">{hint}</p> : null}
+    </div>
+  );
+}
+
+function PanelGroup({ title, intro, children }: { title: string; intro?: string; children: ReactNode }) {
+  return (
+    <fieldset className="space-y-2 rounded-lg border border-slate-200 p-3">
+      <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{title}</legend>
+      {intro ? <p className="text-xs text-slate-500">{intro}</p> : null}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">{children}</div>
+    </fieldset>
+  );
+}
+
+export function IcefluQuotaPanel({ copy, catalog, saving, saved, error, onSave }: IcefluQuotaPanelProps) {
+  const [values, setValues] = useState<QuotaCatalogForm | null>(catalog ? quotaCatalogToForm(catalog) : null);
   const [invalid, setInvalid] = useState(false);
 
   useEffect(() => {
-    if (!rates) return;
-    setSharePercent(String(rates.sharePercent));
-    setMemberRate(String(rates.memberRate));
-    setVisitorRate(String(rates.visitorRate));
-  }, [rates]);
+    if (catalog) setValues(quotaCatalogToForm(catalog));
+  }, [catalog]);
+
+  const field = (key: keyof QuotaCatalogForm, label: string, hint?: string) => (
+    <AmountField
+      id={`quota-${key}`}
+      label={label}
+      hint={hint}
+      value={values?.[key] ?? ''}
+      invalid={invalid}
+      onChange={value => setValues(prev => (prev ? { ...prev, [key]: value } : prev))}
+    />
+  );
 
   return (
     <section className="space-y-3 rounded-xl border border-[color:var(--brand-sand)] bg-white p-4 shadow-sm">
@@ -841,7 +925,7 @@ export function IcefluQuotaPanel({ copy, rates, saving, saved, error, onSave }: 
         <p className="text-xs text-slate-500">{copy.quotaIntro}</p>
       </div>
 
-      {!rates ? (
+      {!values ? (
         <p className="text-sm text-slate-400">{copy.loading}</p>
       ) : (
         <form
@@ -849,48 +933,27 @@ export function IcefluQuotaPanel({ copy, rates, saving, saved, error, onSave }: 
           className="space-y-3"
           onSubmit={event => {
             event.preventDefault();
-            const next = parseQuotaRates(sharePercent, memberRate, visitorRate);
+            const next = parseQuotaCatalog(values);
             setInvalid(!next);
             if (next) onSave(next);
           }}
         >
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div>
-              <label className={labelCls()} htmlFor="quota-share">{copy.sharePercent}</label>
-              <input
-                id="quota-share"
-                type="text"
-                inputMode="decimal"
-                className={inputCls(`w-full ${errorCls(invalid)}`)}
-                value={sharePercent}
-                onChange={event => setSharePercent(event.target.value)}
-              />
-            </div>
-            <div>
-              <label className={labelCls()} htmlFor="quota-member">{copy.memberRate}</label>
-              <input
-                id="quota-member"
-                type="text"
-                inputMode="decimal"
-                className={inputCls(`w-full ${errorCls(invalid)}`)}
-                value={memberRate}
-                onChange={event => setMemberRate(event.target.value)}
-              />
-              <p className="mt-0.5 text-xs text-slate-500">{copy.memberRateHint}</p>
-            </div>
-            <div>
-              <label className={labelCls()} htmlFor="quota-visitor">{copy.visitorRate}</label>
-              <input
-                id="quota-visitor"
-                type="text"
-                inputMode="decimal"
-                className={inputCls(`w-full ${errorCls(invalid)}`)}
-                value={visitorRate}
-                onChange={event => setVisitorRate(event.target.value)}
-              />
-              <p className="mt-0.5 text-xs text-slate-500">{copy.visitorRateHint}</p>
-            </div>
+            {field('sharePercent', copy.sharePercent)}
           </div>
+          <PanelGroup title={copy.quotaIcefluTitle}>
+            {field('icefluMemberOfficialRate', copy.memberOfficialRate)}
+            {field('icefluMemberOtherRate', copy.memberOtherRate)}
+            {field('icefluVisitorRate', copy.perVisitor, copy.visitorRateHint)}
+          </PanelGroup>
+          <PanelGroup title={copy.quotaApproachingTitle}>
+            {field('approachingFardatoRate', copy.perFardato)}
+            {field('approachingVisitorRate', copy.perVisitor)}
+          </PanelGroup>
+          <PanelGroup title={copy.quotaTransportTitle} intro={copy.quotaTransportIntro}>
+            {field('transportLitreRate', copy.perLitre)}
+            {field('transportGelKgRate', copy.perGelKg)}
+          </PanelGroup>
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="submit"

@@ -2,7 +2,13 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { fetchChurchManagers, saveChurchManager, type ChurchManager } from '../lib/churchManagers';
-import { DEFAULT_ICEFLU_QUOTA, fetchIcefluQuota, saveIcefluQuota, type IcefluQuotaRates } from '../lib/icefluQuota';
+import {
+  DEFAULT_QUOTA_CATALOG,
+  fetchQuotaCatalog,
+  saveQuotaCatalog,
+  workQuotaForCategory,
+  type QuotaCatalog
+} from '../lib/icefluQuota';
 import { fetchItems, fetchStocks, fetchTransactionsByStock } from '../lib/sacrament';
 import { fetchUsers } from '../lib/users';
 import {
@@ -59,7 +65,7 @@ export default function WorksPage() {
   const [filter, setFilter] = useState(initialWorkFilter);
 
   const catalogQuery = useQuery({ queryKey: ['workTypeCatalog'], queryFn: fetchWorkTypeCatalog, enabled: canRecord });
-  const quotaQuery = useQuery({ queryKey: ['icefluQuota'], queryFn: fetchIcefluQuota, enabled: canRecord });
+  const quotaQuery = useQuery({ queryKey: ['icefluQuota'], queryFn: fetchQuotaCatalog, enabled: canRecord });
   const worksQuery = useQuery({
     queryKey: ['works', isAdmin ? 'all' : managedChurchIds.join(',')],
     queryFn: () => (isAdmin ? fetchWorks() : fetchWorksForChurches(managedChurchIds)),
@@ -94,6 +100,7 @@ export default function WorksPage() {
 
   const workTypes: WorkType[] = catalogQuery.data?.items ?? [];
   const churchName = (id: string) => churchOptions.find(church => church.id === id)?.name ?? editing?.churchName ?? id;
+  const churchCategoryOf = (id: string) => churchOptions.find(church => church.id === id)?.category ?? 'iceflu';
 
   function resetForm() {
     setForm(initialWorkForm());
@@ -111,8 +118,9 @@ export default function WorksPage() {
 
   const saveMutation = useMutation({
     mutationFn: async (values: WorkFormState) => {
-      // The rules accept a new record only with the rates in force, so read them fresh.
-      const rates = editing?.icefluQuota ?? await fetchIcefluQuota();
+      // The rules accept a new record only with the rates in force for its church's
+      // category, so read them fresh.
+      const rates = editing?.icefluQuota ?? workQuotaForCategory(await fetchQuotaCatalog(), churchCategoryOf(values.churchId));
       const input = buildWorkInput({
         form: values,
         churchName: churchName(values.churchId),
@@ -162,7 +170,7 @@ export default function WorksPage() {
   });
 
   const quotaMutation = useMutation({
-    mutationFn: (rates: IcefluQuotaRates) => saveIcefluQuota(rates, uid),
+    mutationFn: (catalog: QuotaCatalog) => saveQuotaCatalog(catalog, uid),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['icefluQuota'] })
   });
 
@@ -231,7 +239,7 @@ export default function WorksPage() {
             workTypes={workTypes}
             sacramentOptions={sacramentOptions}
             sacramentLoading={sacramentLoading}
-            quotaRates={editing?.icefluQuota ?? quotaQuery.data ?? DEFAULT_ICEFLU_QUOTA}
+            quotaRates={editing?.icefluQuota ?? workQuotaForCategory(quotaQuery.data ?? DEFAULT_QUOTA_CATALOG, churchCategoryOf(formChurchId))}
             editing={editing}
             today={todayDateValue()}
             saving={saveMutation.isPending}
@@ -304,11 +312,11 @@ export default function WorksPage() {
       {tab === 'quota' && isAdmin ? (
         <IcefluQuotaPanel
           copy={copy}
-          rates={quotaQuery.data}
+          catalog={quotaQuery.data}
           saving={quotaMutation.isPending}
           saved={quotaMutation.isSuccess}
           error={quotaMutation.isError}
-          onSave={rates => quotaMutation.mutate(rates)}
+          onSave={catalog => quotaMutation.mutate(catalog)}
         />
       ) : null}
     </div>

@@ -18,7 +18,7 @@ managers record, admins review. Field-level schema lives in
 | --- | --- | --- |
 | data | `date` | `YYYY-MM-DD`; the form rejects future dates |
 | importo | `amount` | EUR, > 0; accepts "350,50" |
-| causale (menu) | `reason` | `feitio` (copertura feitio), `membership` (associativo), `jurua` (Juruá) |
+| causale (menu) | `reason` | since 2026-12-11 `transport` or `amazon` (see below); earlier `feitio` (copertura feitio), `membership` (associativo), `jurua` (Juruá) |
 | destinatário | `recipient` | free text |
 | bonifico / a mano | `method` | `bank-transfer` or `in-person`; implied by the spec's two kinds of proof |
 | contabile / ricevuta | `receiptPath`, `receiptName` | one PDF/JPG/PNG up to 10 MB; the label follows `method` |
@@ -33,8 +33,47 @@ Taken without asking, by following the model already chosen for work records:
    of a church" (item 1.1), so the same church managers who record works record donations.
 2. **Same review lifecycle.** Saved `pre-approved`; admins mark them reviewed; a manager's
    edit sends a reviewed donation back to pre-approved; managers delete only pre-approved ones.
-3. **The reason menu is fixed** to the three reasons in the spec, not an admin-editable list.
+3. **The reason menu is fixed** in code, not an admin-editable list (since 2026-12-11, the two
+   reasons below).
 4. **The receipt is mandatory**, since the spec asks for it on every donation.
+
+### Transport refunds, Amazon projects and outstanding amounts (2026-12-11)
+
+From the requester's note:
+
+> Nell'area Donazioni, per le chiese lasciamo solo due causali: 1. Rimborso spese di trasporto e
+> sacramento 2. Donazioni per progetti ambientali e sociali in Amazzonia. [...] Quando il gestore
+> seleziona «Rimborso spese di trasporto e sacramento», deve poter indicare la movimentazione (o
+> anche più di una) a cui si riferisce il rimborso. Una volta saldata, la voce esce dagli importi
+> in sospeso. In alto, per ciascuna chiesa, mostriamo il totale ancora da rimborsare per il
+> trasporto [...]. Per i contributi dei lavori spirituali, mostriamo il sospeso dell'anno
+> precedente, quello dell'anno in corso e il totale dei due.
+
+5. **Two reasons for new donations**: `transport` (*Rimborso spese di trasporto e sacramento*)
+   and `amazon` (*Donazioni per progetti ambientali e sociali in Amazzonia*). Feitio coverage,
+   membership and Juruá are no longer offered; donations that have them keep them, and an edit
+   may keep them, but the rules refuse them on new donations. Feitio costs are handled outside
+   the portal.
+6. **Where the transport refund comes from.** Stocks are European or local
+   (`sacramentStocks.scope`). When a custodian transfers Daime from a European stock to a local
+   one, the exit carries a `reimbursement`: quantity × €100 per litre or €200 per kg of gel
+   (admin-editable in *Lavori → Quote e rimborsi*), charged to a church the destination stock
+   serves. The custodian picks it when the stock serves several (preselected when only one); a
+   destination that serves no church blocks the transfer. The rate is fixed when booked;
+   correcting the quantity recomputes the amount at that rate.
+7. **A transport refund names the transfers it settles** (`transportMovementIds`, at least one).
+   The form lists the church's unsettled transfers and fills the amount with their sum unless
+   the manager typed one. A transfer is settled as soon as a donation names it, before review.
+8. **An Amazon donation names the year of works it pays** (`referenceYear`), chosen by the
+   manager: the current or the previous year.
+9. **Outstanding amounts, at the top of the page**, for the manager's church or, for admins,
+   every church with something to show ([balance.ts](../frontend/src/pages/donations/balance.ts)):
+   - transport: the total of unsettled transfers, with the list expandable;
+   - works: for the previous and the current year, the ICEFLU Brazil share of that year's works
+     (by work date) less the Amazon donations naming that year, never below zero, and the total
+     of the two years. Only works recorded with a church category's rates count (works of
+     non-ICEFLU churches owe nothing; older works are left out), as the note applies these
+     functions to new records.
 
 ## How it works
 
@@ -65,14 +104,16 @@ Rules also enforce, for any writer:
 
 - the receipt path is inside *this* donation's folder under *its* church, and the file is named
   `receipt-*` (`hasValidDonation` in [firestore.rules](../firestore.rules));
-- reason and method come from the fixed lists; the amount is positive; the recipient is not
-  blank; church, author and creation time never change;
+- reason and method come from the fixed lists (an earlier reason only if unchanged); a
+  transport refund names 1–50 transfers and no year, an Amazon donation a year and no
+  transfers; the amount is positive; the recipient is not blank; church, author and creation
+  time never change;
 - a receipt is a PDF, JPG or PNG of at most 10 MB and **cannot be overwritten in place**: in
   Storage an upload over an existing file counts as a create, which would otherwise let a
   manager swap the proof of a reviewed donation ([storage.rules](../storage.rules)).
 
 Covered by [tests/rules/firestore.test.ts](../tests/rules/firestore.test.ts) ("ICEFLU
-donations are church-scoped", 10 tests) and
+donations are church-scoped", 12 tests) and
 [tests/rules/storage.test.ts](../tests/rules/storage.test.ts) ("donation receipts are
 church-scoped", 6 tests).
 
@@ -81,12 +122,15 @@ church-scoped", 6 tests).
 - **`/donations`** ([DonationsPage.tsx](../frontend/src/pages/DonationsPage.tsx),
   [pages/donations/](../frontend/src/pages/donations/)), linked in the nav bar next to Works
   for church managers and admins; anyone else sees who the page is for.
+- **Outstanding amounts** above the form (decision 9).
 - **Form**: church (preselected for a manager of one church, fixed once saved), date, amount,
-  reason, recipient, method (bank transfer / by hand), receipt upload with the existing
+  reason (with the transfers to tick, or the reference year), recipient, method (bank transfer /
+  by hand), receipt upload with the existing
   compression and preview. When editing, the current receipt is linked and a new file is only
   needed to replace it.
 - **List**: filters by church, year, reason and review status; totals overall and per reason
-  for the filtered donations; each donation links its receipt.
+  for the filtered donations (earlier reasons only where donations have them); each donation
+  links its receipt and shows the transfers it refunds or its reference year.
 - Copy in pt/en/es/it ([copy.ts](../frontend/src/pages/donations/copy.ts)).
 - Access and the church list are shared with the works page through
   [useChurchRecordAccess](../frontend/src/providers/useChurchRecordAccess.ts).
@@ -101,8 +145,17 @@ church-scoped", 6 tests).
 
 ## Limitations
 
-- **No reconciliation with work records.** The ICEFLU Brazil share entered on each work record
-  and the donations recorded here are never compared; there is no "owed vs sent" view.
+- **Outstanding amounts are computed in the browser** from every work, donation and transfer the
+  viewer can read; nothing is stored. They count only records made under the 2026-12-11 rules.
+  An overpayment for one year does not cover another, and older years than the previous one are
+  not shown.
+- **Settled means named, not paid.** A transfer leaves the outstanding amounts once a donation
+  names it, whatever the amount sent; an admin who finds the donation wrong has to edit it. If a
+  custodian deletes a transfer a donation names, the donation keeps the dangling id and the list
+  shows "—" for it (custodians cannot read donations to check).
+- **The refund is booked by the page, not required by the rules.** The rules check a refund
+  that is there (rate in force, unit from the batch's form, a church the destination serves,
+  quantity × rate) but cannot require one on a European-to-local transfer.
 - **Fixed reasons, no "other".** A donation for any other purpose cannot be recorded until the
   list is extended in code (`DONATION_REASONS`) and in the rules.
 - **Recipient is free text**, not a list of ICEFLU bodies or people.

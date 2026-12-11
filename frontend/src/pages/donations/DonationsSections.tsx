@@ -5,12 +5,13 @@ import { FileUploadField } from '../../components/FileUploadField';
 import { UserDocumentLink } from '../../components/UserDocumentLink';
 import {
   DONATION_METHODS,
-  DONATION_REASONS,
+  isCurrentDonationReason,
   type Donation,
   type DonationMethod,
   type DonationReason
 } from '../../lib/donations';
 import type { FileUploadLabels } from '../../lib/fileUploadLabels';
+import type { SacramentTransaction } from '../../lib/sacrament';
 import { uploadAccept } from '../../lib/uploads';
 import type { WorkReviewStatus } from '../../lib/works';
 import type { ChurchOption } from '../../providers/useChurchRecordAccess';
@@ -19,8 +20,14 @@ import { formatSacramentDate, inputCls, labelCls } from '../sacrament/form';
 import { formatEuro } from '../works/form';
 import type { DonationsCopy } from './copy';
 import {
+  amountAfterTransferChange,
+  describeTransfer,
+  donationReasonsIn,
   donationYears,
   filterDonations,
+  reasonOptions,
+  referenceYearOptions,
+  selectedRefundTotal,
   summarizeDonations,
   type DonationFilter,
   type DonationFormError,
@@ -48,6 +55,10 @@ type DonationFormProps = {
   errors: DonationFormError[];
   churchOptions: ChurchOption[];
   editing: Donation | null;
+  /** The church's transfers a transport refund can name. */
+  transfers: SacramentTransaction[];
+  transfersLoading: boolean;
+  numberLocale: string;
   today: string;
   saving: boolean;
   saveError: boolean;
@@ -66,6 +77,9 @@ export function DonationForm({
   errors,
   churchOptions,
   editing,
+  transfers,
+  transfersLoading,
+  numberLocale,
   today,
   saving,
   saveError,
@@ -73,7 +87,15 @@ export function DonationForm({
   onSubmit,
   onCancel
 }: DonationFormProps) {
+  const { locale } = useSiteLocale();
   const has = (...keys: DonationFormError[]) => keys.some(key => errors.includes(key));
+
+  function toggleTransfer(id: string, checked: boolean) {
+    const ids = checked ? [...form.transportMovementIds, id] : form.transportMovementIds.filter(other => other !== id);
+    const before = selectedRefundTotal(transfers, form.transportMovementIds);
+    setField('transportMovementIds', ids);
+    setField('amount', amountAfterTransferChange(form.amount, before, selectedRefundTotal(transfers, ids), locale));
+  }
   const receiptLabel = form.method ? copy.receipt[form.method] : copy.receiptPending;
 
   return (
@@ -138,8 +160,11 @@ export function DonationForm({
             onChange={event => setField('reason', event.target.value as DonationReason | '')}
           >
             <option value="">{copy.selectReason}</option>
-            {DONATION_REASONS.map(reason => <option key={reason} value={reason}>{copy.reasons[reason]}</option>)}
+            {reasonOptions(editing).map(reason => <option key={reason} value={reason}>{copy.reasons[reason]}</option>)}
           </select>
+          {form.reason && !isCurrentDonationReason(form.reason) ? (
+            <p className="mt-0.5 text-xs text-slate-500">{copy.legacyReasonHint}</p>
+          ) : null}
           <FieldError copy={copy} errors={errors} keys={['reason']} />
         </div>
         <div className="sm:col-span-2">
@@ -156,6 +181,52 @@ export function DonationForm({
           <FieldError copy={copy} errors={errors} keys={['recipient']} />
         </div>
       </div>
+
+      {form.reason === 'transport' ? (
+        <fieldset className={`rounded-lg border p-3 ${has('transportMovements') ? 'border-red-300' : 'border-slate-200'}`}>
+          <legend className={`${labelCls()} px-1`}>{copy.transfers}</legend>
+          <p className="mb-2 text-xs text-slate-500">{copy.transfersHint}</p>
+          {transfersLoading ? (
+            <p className="text-xs text-slate-400">{copy.loading}</p>
+          ) : transfers.length === 0 ? (
+            <p className="text-sm text-slate-500">{copy.noPendingTransfers}</p>
+          ) : (
+            <ul className="space-y-1">
+              {transfers.map(transfer => (
+                <li key={transfer.id}>
+                  <label className="flex cursor-pointer items-start gap-2 text-sm text-slate-700">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5"
+                      checked={form.transportMovementIds.includes(transfer.id)}
+                      onChange={event => toggleTransfer(transfer.id, event.target.checked)}
+                    />
+                    <span>{describeTransfer(transfer, locale, numberLocale)}</span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          )}
+          <FieldError copy={copy} errors={errors} keys={['transportMovements']} />
+        </fieldset>
+      ) : null}
+
+      {form.reason === 'amazon' ? (
+        <div className="max-w-xs">
+          <label className={labelCls()} htmlFor="donation-year">{copy.referenceYear}</label>
+          <select
+            id="donation-year"
+            className={inputCls(`w-full ${errorCls(has('referenceYear'))}`)}
+            value={form.referenceYear}
+            onChange={event => setField('referenceYear', event.target.value)}
+          >
+            <option value="">{copy.selectYear}</option>
+            {referenceYearOptions(today, editing?.referenceYear).map(year => <option key={year} value={String(year)}>{year}</option>)}
+          </select>
+          <p className="mt-0.5 text-xs text-slate-500">{copy.referenceYearHint}</p>
+          <FieldError copy={copy} errors={errors} keys={['referenceYear']} />
+        </div>
+      ) : null}
 
       <fieldset>
         <legend className={labelCls()}>{copy.method}</legend>
@@ -232,6 +303,8 @@ type DonationListProps = {
   filter: DonationFilter;
   setFilter: (filter: DonationFilter) => void;
   churchOptions: ChurchOption[];
+  /** Transfers with a refund, to describe the ones a transport donation names. */
+  transfersById: ReadonlyMap<string, SacramentTransaction>;
   isAdmin: boolean;
   busyId: string | null;
   actionError: boolean;
@@ -256,6 +329,7 @@ export function DonationList({
   filter,
   setFilter,
   churchOptions,
+  transfersById,
   isAdmin,
   busyId,
   actionError,
@@ -267,6 +341,7 @@ export function DonationList({
   const visible = filterDonations(donations, filter);
   const totals = summarizeDonations(visible);
   const years = donationYears(donations);
+  const reasons = donationReasonsIn(donations);
 
   return (
     <section className="space-y-3">
@@ -276,7 +351,7 @@ export function DonationList({
           {churchOptions.length > 1 ? (
             <select
               aria-label={copy.church}
-              className={inputCls()}
+              className={inputCls('max-w-full')}
               value={filter.churchId}
               onChange={event => setFilter({ ...filter, churchId: event.target.value })}
             >
@@ -295,12 +370,12 @@ export function DonationList({
           </select>
           <select
             aria-label={copy.reason}
-            className={inputCls()}
+            className={inputCls('max-w-full')}
             value={filter.reason}
             onChange={event => setFilter({ ...filter, reason: event.target.value as DonationFilter['reason'] })}
           >
             <option value="">{copy.allReasons}</option>
-            {DONATION_REASONS.map(reason => <option key={reason} value={reason}>{copy.reasons[reason]}</option>)}
+            {reasons.map(reason => <option key={reason} value={reason}>{copy.reasons[reason]}</option>)}
           </select>
           <select
             aria-label={copy.reviewed}
@@ -325,7 +400,7 @@ export function DonationList({
         <>
           <div className="grid grid-cols-2 gap-3 rounded-xl border border-[color:var(--brand-sand)] bg-[rgba(247,244,234,0.6)] p-3 text-sm sm:grid-cols-4">
             <Figure label={copy.totals} value={`${formatEuro(totals.total, numberLocale)} · ${totals.count} ${copy.donationsCount}`} />
-            {DONATION_REASONS.map(reason => (
+            {reasons.map(reason => (
               <Figure key={reason} label={copy.reasons[reason]} value={formatEuro(totals.byReason[reason], numberLocale)} />
             ))}
           </div>
@@ -346,6 +421,20 @@ export function DonationList({
                         {formatSacramentDate(donation.date, locale) || '—'} · {donation.churchName || donation.churchId || '—'}
                       </div>
                       <div className="text-sm text-slate-700">{copy.to}: {donation.recipient || '—'}</div>
+                      {donation.reason === 'amazon' && donation.referenceYear ? (
+                        <div className="text-sm text-slate-700">{copy.referenceYear}: {donation.referenceYear}</div>
+                      ) : null}
+                      {donation.reason === 'transport' && donation.transportMovementIds?.length ? (
+                        <div className="text-sm text-slate-700">
+                          {copy.refunds}:
+                          <ul className="ml-4 list-disc text-xs text-slate-500">
+                            {donation.transportMovementIds.map(id => {
+                              const transfer = transfersById.get(id);
+                              return <li key={id}>{transfer ? describeTransfer(transfer, locale, numberLocale) : '—'}</li>;
+                            })}
+                          </ul>
+                        </div>
+                      ) : null}
                     </div>
                     <span
                       className={`self-start whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${

@@ -26,6 +26,29 @@ import {
 export type SacramentForm = 'liquid' | 'gel';
 export type TransactionType = 'entry' | 'exit';
 
+/**
+ * European stocks hold the Daime Stella Azzurra brings over from Brazil; local ones serve
+ * churches. Daime sent from a European stock to a local one is refunded by a church the
+ * local stock serves, for the transport Stella Azzurra advanced.
+ */
+export type StockScope = 'european' | 'local';
+export const STOCK_SCOPES: StockScope[] = ['european', 'local'];
+
+/** The transport refund booked on a transfer's exit: quantity × the rate in force for its unit, in EUR. */
+export type TransportReimbursement = {
+  churchId: string;
+  churchName?: string;
+  quantity: number;
+  unit: 'L' | 'kg';
+  rate: number;
+  amount: number;
+};
+
+/** A refund after the transfer's quantity is corrected: same church, unit and rate. */
+export function refundForQuantity(refund: TransportReimbursement, quantity: number): TransportReimbursement {
+  return { ...refund, quantity, amount: Math.round(quantity * refund.rate * 100) / 100 };
+}
+
 export type SacramentStock = {
   id: string;
   name: string;
@@ -34,6 +57,7 @@ export type SacramentStock = {
   /** The churches this stock serves: their managers draw Daime from it when recording works. */
   churchIds?: string[];
   churchNames?: string[];
+  scope?: StockScope;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 };
@@ -85,6 +109,8 @@ export type SacramentTransaction = {
   sourceStockId?: string;
   sourceStockName?: string;
   transferExitId?: string;
+  /** On a transfer's exit from a European stock to a local one. */
+  reimbursement?: TransportReimbursement;
 };
 
 const stocksRef = collection(db, 'sacramentStocks');
@@ -100,8 +126,23 @@ function mapStock(id: string, value: unknown): SacramentStock {
     notes: asOptionalString(data.notes),
     churchIds: asStringArray(data.churchIds),
     churchNames: asStringArray(data.churchNames),
+    scope: STOCK_SCOPES.includes(data.scope as StockScope) ? (data.scope as StockScope) : undefined,
     createdAt: asOptionalTimestamp(data.createdAt) ?? undefined,
     updatedAt: asOptionalTimestamp(data.updatedAt) ?? undefined,
+  };
+}
+
+function mapReimbursement(value: unknown): TransportReimbursement | undefined {
+  const data = asRecord(value);
+  const churchId = asOptionalString(data.churchId);
+  if (!churchId) return undefined;
+  return {
+    churchId,
+    churchName: asOptionalString(data.churchName),
+    quantity: asOptionalNumber(data.quantity) ?? 0,
+    unit: data.unit === 'kg' ? 'kg' : 'L',
+    rate: asOptionalNumber(data.rate) ?? 0,
+    amount: asOptionalNumber(data.amount) ?? 0,
   };
 }
 
@@ -150,6 +191,7 @@ function mapTransaction(id: string, value: unknown): SacramentTransaction {
     sourceStockId: asOptionalString(data.sourceStockId),
     sourceStockName: asOptionalString(data.sourceStockName),
     transferExitId: asOptionalString(data.transferExitId),
+    reimbursement: mapReimbursement(data.reimbursement),
   };
 }
 
@@ -169,6 +211,7 @@ export async function createStock(data: Omit<SacramentStock, 'id'>): Promise<str
       notes: data.notes,
       churchIds: data.churchIds?.length ? data.churchIds : undefined,
       churchNames: data.churchIds?.length ? data.churchNames : undefined,
+      scope: data.scope,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     }),
@@ -186,6 +229,8 @@ export async function updateStock(
     ...data,
     churchIds: unlink ? deleteField() : data.churchIds,
     churchNames: unlink ? deleteField() : data.churchNames,
+    // A scope given as undefined clears it; a missing key leaves it as it is.
+    scope: 'scope' in data ? (data.scope ?? deleteField()) : undefined,
     updatedAt: serverTimestamp(),
   }));
 }
@@ -340,7 +385,7 @@ export function newTransferIds() {
 
 export type TransferWrite = {
   /** A stock created for this transfer, in the same write. */
-  newStock?: { id: string; name: string; location?: string; churchIds?: string[]; churchNames?: string[] };
+  newStock?: { id: string; name: string; location?: string; scope?: StockScope; churchIds?: string[]; churchNames?: string[] };
   itemId: string;
   item: Omit<SacramentItem, 'id'>;
   exitId: string;
@@ -362,6 +407,7 @@ export async function writeTransfer(transfer: TransferWrite): Promise<void> {
       // As createStock: links only when there are some.
       churchIds: transfer.newStock.churchIds?.length ? transfer.newStock.churchIds : undefined,
       churchNames: transfer.newStock.churchIds?.length ? transfer.newStock.churchNames : undefined,
+      scope: transfer.newStock.scope,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     }));
@@ -390,7 +436,7 @@ export async function writeTransfer(transfer: TransferWrite): Promise<void> {
 
 export type MovementFields = { date: string; quantity: number; missionaryName?: string; notes?: string };
 
-/** Corrects a transfer from its exit: the entry in the destination stock follows. */
+/** Corrects a transfer from its exit: the entry in the destination stock follows, and so does the refund. */
 export async function updateTransfer(exit: SacramentTransaction, fields: MovementFields): Promise<void> {
   if (!exit.transferEntryId) throw new Error('Not a transfer.');
   const update = {
@@ -400,9 +446,26 @@ export async function updateTransfer(exit: SacramentTransaction, fields: Movemen
     notes: fields.notes ?? deleteField(),
   };
   const batch = writeBatch(db);
-  batch.update(doc(transactionsRef, exit.id), update);
+  batch.update(doc(transactionsRef, exit.id), exit.reimbursement
+    ? { ...update, reimbursement: removeUndefinedDeep(refundForQuantity(exit.reimbursement, fields.quantity)) }
+    : update);
   batch.update(doc(transactionsRef, exit.transferEntryId), update);
   await batch.commit();
+}
+
+/**
+ * Transfers whose transport a church refunds: one church's, or every church's when
+ * churchId is left out (for admins).
+ */
+export async function fetchTransportRefunds(churchId?: string): Promise<SacramentTransaction[]> {
+  const snap = await getDocs(query(
+    transactionsRef,
+    churchId ? where('reimbursement.churchId', '==', churchId) : where('reimbursement.churchId', '>', ''),
+  ));
+  return snap.docs
+    .map(d => mapTransaction(d.id, d.data()))
+    .filter(tx => tx.reimbursement)
+    .sort((a, b) => a.date.localeCompare(b.date));
 }
 
 /** Thrown instead of undoing a transfer whose new batch has been used since. */

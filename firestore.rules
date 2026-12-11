@@ -157,49 +157,102 @@ service cloud.firestore {
       return (value is int || value is float) && value >= 0 && value <= 10000000;
     }
 
-    // The rates owed to ICEFLU Brazil on every church's works, set by admins in
-    // catalogs/icefluQuota: a share of the contributions collected, never below a minimum
-    // of memberRate per ICEFLU member plus visitorRate per visitor. Until one is saved,
-    // the defaults of the December 2026 notes apply (DEFAULT_ICEFLU_QUOTA in
-    // frontend/src/lib/icefluQuota.ts). A catalog saved before then held a single
-    // minimumPerPerson, which was the per-visitor rate.
-    function hasCurrentIcefluQuota(quota) {
-      let path = /databases/$(database)/documents/catalogs/icefluQuota;
-      let current = exists(path) ? get(path).data : {};
-      return quota.sharePercent == current.get('sharePercent', 50)
-        && quota.memberRate == current.get('memberRate', 20)
-        && quota.visitorRate == current.get('visitorRate', current.get('minimumPerPerson', 25));
+    // A church's category: ICEFLU, joining ICEFLU ('approaching'), or another line. A church
+    // saved before categories takes it from its line, as churchCategory() in
+    // frontend/src/lib/icefluQuota.ts: none recorded or ICEFLU is ICEFLU, anything else
+    // another line. A church only the app's built-in list knows is ICEFLU.
+    function churchCategoryOf(churchId) {
+      let path = /databases/$(database)/documents/churches/$(churchId);
+      let church = exists(path) ? get(path).data : {};
+      let lineage = church.get('lineage', '');
+      return church.get('category',
+        (!(lineage is string) || lineage.trim() == '' || lineage.trim().upper() == 'ICEFLU') ? 'iceflu' : 'other');
     }
 
-    // How a record saved with the old single minimum reads today (normalizeIcefluQuota):
-    // that minimum is the visitor rate, and members take the default €20.
+    function hasValidChurchCategory() {
+      return !('category' in request.resource.data)
+        || request.resource.data.category in ['iceflu', 'approaching', 'other'];
+    }
+
+    // The amounts admins keep in catalogs/icefluQuota: a share of the contributions collected,
+    // never below a minimum that depends on the church's category, plus the transport refund.
+    // Until one is saved, the defaults of the December 2026 notes apply (DEFAULT_QUOTA_CATALOG
+    // in frontend/src/lib/icefluQuota.ts). A catalog saved before categories held flat
+    // member/visitor rates, which no longer apply; its percentage does.
+    function quotaCatalog() {
+      let path = /databases/$(database)/documents/catalogs/icefluQuota;
+      return exists(path) ? get(path).data : {};
+    }
+
+    // The rates a new work of a church in this category must carry. Non-ICEFLU churches owe nothing.
+    function currentWorkQuota(category) {
+      let current = quotaCatalog();
+      return category == 'iceflu'
+        ? {
+            'category': 'iceflu',
+            'sharePercent': current.get('sharePercent', 50),
+            'memberOfficialRate': current.get(['iceflu', 'memberOfficialRate'], 0),
+            'memberOtherRate': current.get(['iceflu', 'memberOtherRate'], 20),
+            'visitorRate': current.get(['iceflu', 'visitorRate'], 25)
+          }
+        : category == 'approaching'
+          ? {
+              'category': 'approaching',
+              'sharePercent': current.get('sharePercent', 50),
+              'fardatoRate': current.get(['approaching', 'fardatoRate'], 20),
+              'visitorRate': current.get(['approaching', 'visitorRate'], 25)
+            }
+          : { 'category': 'other' };
+    }
+
+    // EUR per litre, or per kg of gel, refunded for Daime sent from a European stock to a local one.
+    function currentTransportRate(unit) {
+      let current = quotaCatalog();
+      return unit == 'kg'
+        ? current.get(['transport', 'gelKgRate'], 200)
+        : current.get(['transport', 'litreRate'], 100);
+    }
+
+    // How a record saved with the old single minimum reads today (normalizeWorkQuota):
+    // that minimum is the visitor rate, and members take €20.
     function upgradedWorkQuota(old) {
       return { 'sharePercent': old.sharePercent, 'memberRate': 20, 'visitorRate': old.minimumPerPerson };
     }
 
-    // A work takes the rates in force when it is recorded and keeps them, so a later
-    // change of the rates does not rewrite what past works owed. The one exception is
-    // a record from before December 2026, whose next save stores its rates in the new
-    // shape (upgradedWorkQuota); left alone (a review, say) it keeps the old shape.
+    // A work takes the rates in force for its church's category when it is recorded and keeps
+    // them, so later changes of the rates or of the category do not rewrite what past works
+    // owed. Records from before categories keep their shape; one from before December 2026
+    // stores its rates in the newer shape at its next save (upgradedWorkQuota).
     function hasValidWorkQuota() {
       let quota = request.resource.data.icefluQuota;
       let before = resource == null ? null : resource.data.get('icefluQuota', null);
       return quota is map
-        && ((resource == null
-            && quota.keys().hasOnly(['sharePercent', 'memberRate', 'visitorRate'])
-            && hasCurrentIcefluQuota(quota))
+        && ((resource == null && quota == currentWorkQuota(churchCategoryOf(request.resource.data.churchId)))
           || (resource != null && quota == before)
-          || (resource != null && before is map && !('memberRate' in before) && 'minimumPerPerson' in before
+          || (resource != null && before is map && !('memberRate' in before) && !('category' in before)
+            && 'minimumPerPerson' in before
             && quota == upgradedWorkQuota(before)));
+    }
+
+    function isRateMap(value, keys) {
+      return value is map && value.keys().hasOnly(keys) && value.keys().hasAll(keys);
     }
 
     function hasValidIcefluQuota() {
       let data = request.resource.data;
-      return data.keys().hasOnly(['sharePercent', 'memberRate', 'visitorRate', 'updatedBy', 'updatedAt'])
+      return data.keys().hasOnly(['sharePercent', 'iceflu', 'approaching', 'transport', 'updatedBy', 'updatedAt'])
         && (data.sharePercent is int || data.sharePercent is float)
         && data.sharePercent >= 0 && data.sharePercent <= 100
-        && isAmount(data.memberRate)
-        && isAmount(data.visitorRate)
+        && isRateMap(data.iceflu, ['memberOfficialRate', 'memberOtherRate', 'visitorRate'])
+        && isAmount(data.iceflu.memberOfficialRate)
+        && isAmount(data.iceflu.memberOtherRate)
+        && isAmount(data.iceflu.visitorRate)
+        && isRateMap(data.approaching, ['fardatoRate', 'visitorRate'])
+        && isAmount(data.approaching.fardatoRate)
+        && isAmount(data.approaching.visitorRate)
+        && isRateMap(data.transport, ['litreRate', 'gelKgRate'])
+        && isAmount(data.transport.litreRate)
+        && isAmount(data.transport.gelKgRate)
         && data.updatedBy == request.auth.uid
         && data.updatedAt == request.time;
     }
@@ -284,18 +337,35 @@ service cloud.firestore {
     // A donation sent to ICEFLU Brazil. The receipt (bank statement for a transfer,
     // the recipient's receipt for cash handed over) must sit in this donation's own
     // folder under its church: churches/{churchId}/donations/{donationId}/receipt-*.
+    // Since 2026-12-11 a donation either refunds transport (naming the transfers it settles)
+    // or goes to the Amazon projects (naming the year of works it pays). Donations with the
+    // reasons used before keep them, but no new one takes them.
+    function hasValidDonationReason() {
+      let data = request.resource.data;
+      return (data.reason in ['transport', 'amazon']
+          || (resource != null && data.reason == resource.data.reason && data.reason in ['feitio', 'membership', 'jurua']))
+        && (data.reason == 'transport'
+          ? (data.get('transportMovementIds', null) is list
+            && data.transportMovementIds.size() > 0
+            && data.transportMovementIds.size() <= 50)
+          : !('transportMovementIds' in data))
+        && (data.reason == 'amazon'
+          ? (data.get('referenceYear', null) is int && data.referenceYear >= 2000 && data.referenceYear <= 2100)
+          : !('referenceYear' in data));
+    }
+
     function hasValidDonation(donationId) {
       let data = request.resource.data;
       return data.keys().hasOnly([
           'churchId', 'churchName', 'date', 'amount', 'reason', 'recipient', 'method',
-          'receiptPath', 'receiptName',
+          'receiptPath', 'receiptName', 'transportMovementIds', 'referenceYear',
           'reviewStatus', 'reviewedAt', 'reviewedBy', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
         ])
         && data.churchId is string && data.churchId.size() > 0 && data.churchId.size() <= 128
         && data.churchName is string && data.churchName.size() <= 200
         && data.date is string && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && (data.amount is int || data.amount is float) && data.amount > 0 && data.amount <= 10000000
-        && data.reason in ['feitio', 'membership', 'jurua']
+        && hasValidDonationReason()
         && data.recipient is string && data.recipient.size() > 0 && data.recipient.size() <= 200
         && data.method in ['bank-transfer', 'in-person']
         && data.receiptPath is string
@@ -555,8 +625,9 @@ service cloud.firestore {
     // here is vandalism of the registry, not growth of it.
     match /churches/{id} {
       allow read: if true;
-      allow create: if isSignedIn();
-      allow update, delete: if isAdmin();
+      allow create: if isSignedIn() && hasValidChurchCategory();
+      allow update: if isAdmin() && hasValidChurchCategory();
+      allow delete: if isAdmin();
     }
 
     match /hinarios/{id} {
@@ -630,7 +701,7 @@ service cloud.firestore {
         && request.resource.data.items.size() <= 200;
     }
 
-    // The ICEFLU Brazil rates (see hasCurrentIcefluQuota), read through the match above.
+    // The ICEFLU Brazil rates and transport refund (see currentWorkQuota), read through the match above.
     match /catalogs/icefluQuota {
       allow write: if isAdmin() && hasValidIcefluQuota();
     }
@@ -678,14 +749,50 @@ service cloud.firestore {
 
     // churchIds links a stock to the churches it serves, which lets their managers book
     // Daime from it when recording works; the custodians decide which stock serves whom.
+    // scope: 'european' or 'local'. Daime sent from a European stock to a local one is
+    // refunded by the receiving church (see hasValidReimbursement).
     match /sacramentStocks/{id} {
       allow read: if isSignedIn();
-      allow create, update, delete: if isCustodian();
+      allow create, update: if isCustodian()
+        && (!('scope' in request.resource.data) || request.resource.data.scope in ['european', 'local']);
+      allow delete: if isCustodian();
     }
 
     match /sacramentItems/{id} {
       allow read: if isSignedIn();
       allow create, update, delete: if isCustodian();
+    }
+
+    // A transfer from a European stock to a local one charges a church the destination
+    // serves for the transport: quantity × the rate in force for its unit. The church and
+    // the rate are fixed once booked; a corrected quantity carries a matching amount.
+    function isReimbursableTransfer(data, churchId) {
+      return data.get('destinationStockId', null) is string
+        && getAfter(/databases/$(database)/documents/sacramentStocks/$(data.stockId)).data.get('scope', '') == 'european'
+        && getAfter(/databases/$(database)/documents/sacramentStocks/$(data.destinationStockId)).data.get('scope', '') == 'local'
+        && getAfter(/databases/$(database)/documents/sacramentStocks/$(data.destinationStockId)).data.get('churchIds', []).hasAny([churchId]);
+    }
+
+    function hasValidReimbursement() {
+      let data = request.resource.data;
+      let refund = data.get('reimbursement', null);
+      let before = resource == null ? null : resource.data.get('reimbursement', null);
+      return refund == null || (
+        refund is map
+        && refund.keys().hasOnly(['churchId', 'churchName', 'quantity', 'unit', 'rate', 'amount'])
+        && refund.churchId is string && refund.churchId.size() > 0 && refund.churchId.size() <= 128
+        && refund.get('churchName', '') is string && refund.get('churchName', '').size() <= 200
+        && refund.unit in ['L', 'kg']
+        && refund.quantity == data.quantity
+        && isAmount(refund.rate)
+        && isAmount(refund.amount)
+        && math.abs(refund.amount - refund.quantity * refund.rate) < 0.01
+        && (before == null
+          ? (refund.rate == currentTransportRate(refund.unit)
+            && (getAfter(/databases/$(database)/documents/sacramentItems/$(data.itemId)).data.get('form', 'liquid') == 'gel')
+              == (refund.unit == 'kg')
+            && isReimbursableTransfer(data, refund.churchId))
+          : (refund.churchId == before.churchId && refund.unit == before.unit && refund.rate == before.rate)));
     }
 
     // Custodians correct any movement, whoever logged it, but never a work's movement (it is
@@ -695,11 +802,13 @@ service cloud.firestore {
       allow create: if isCustodian()
         && !id.matches('work-.*')
         && !isWorkMovement(request.resource.data)
-        && request.resource.data.get('createdBy', null) == request.auth.uid;
+        && request.resource.data.get('createdBy', null) == request.auth.uid
+        && hasValidReimbursement();
       allow update: if isCustodian()
         && !isWorkMovement(resource.data)
         && !isWorkMovement(request.resource.data)
-        && request.resource.data.get('createdBy', null) == resource.data.get('createdBy', null);
+        && request.resource.data.get('createdBy', null) == resource.data.get('createdBy', null)
+        && hasValidReimbursement();
       allow delete: if isCustodian() && !isWorkMovement(resource.data);
     }
 

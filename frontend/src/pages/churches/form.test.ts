@@ -9,7 +9,7 @@ describe('churches form helpers', () => {
       city: ' Rio Branco ',
       state: ' AC ',
       country: ' Brasil ',
-      isIceflu: false,
+      category: 'other',
       lineage: ' Barquinha ',
       leaderName: ' Maria Silva ',
       leaderEmail: ' maria@example.org ',
@@ -25,6 +25,7 @@ describe('churches form helpers', () => {
       state: 'AC',
       country: 'Brasil',
       lineage: 'Barquinha',
+      category: 'other',
       leaderName: 'Maria Silva',
       leaderEmail: 'maria@example.org',
       churchEmail: 'igreja@example.org',
@@ -57,15 +58,20 @@ describe('churches form helpers', () => {
     ]);
   });
 
-  it('stores ICEFLU as the line unless another one is named', () => {
-    expect(initialChurchForm.isIceflu).toBe(true);
-    expect(buildChurchPayload({ ...initialChurchForm, name: 'Casa', lineage: 'Barquinha' }).lineage).toBe('ICEFLU');
-    expect(buildChurchPayload({ ...initialChurchForm, name: 'Casa', isIceflu: false, lineage: '  ' }).lineage).toBeUndefined();
+  it('stores the category, with ICEFLU as the line unless another one is named', () => {
+    expect(initialChurchForm.category).toBe('iceflu');
+    expect(buildChurchPayload({ ...initialChurchForm, name: 'Casa', lineage: 'Barquinha' })).toMatchObject({ category: 'iceflu', lineage: 'ICEFLU' });
+    expect(buildChurchPayload({ ...initialChurchForm, name: 'Casa', category: 'other', lineage: '  ' }).lineage).toBeUndefined();
+    expect(buildChurchPayload({ ...initialChurchForm, name: 'Casa', category: 'approaching', lineage: 'CEFLI' }))
+      .toMatchObject({ category: 'approaching', lineage: undefined });
+  });
 
+  it('opens a church saved before categories with the one its line implies', () => {
     const church = { id: '1', name: 'Casa' };
-    expect(prefillChurchForm({ ...church, lineage: ' iceflu ' })).toMatchObject({ isIceflu: true, lineage: '' });
-    expect(prefillChurchForm({ ...church, lineage: 'UdV' })).toMatchObject({ isIceflu: false, lineage: 'UdV' });
-    expect(prefillChurchForm(church)).toMatchObject({ isIceflu: true, lineage: '' });
+    expect(prefillChurchForm({ ...church, lineage: ' iceflu ' })).toMatchObject({ category: 'iceflu', lineage: '' });
+    expect(prefillChurchForm({ ...church, lineage: 'UdV' })).toMatchObject({ category: 'other', lineage: 'UdV' });
+    expect(prefillChurchForm(church)).toMatchObject({ category: 'iceflu', lineage: '' });
+    expect(prefillChurchForm({ ...church, lineage: 'ICEFLU', category: 'approaching' })).toMatchObject({ category: 'approaching', lineage: '' });
   });
 
   it('aggregates usage stats from sessions and users', () => {

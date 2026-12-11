@@ -11,6 +11,7 @@ import { useSiteLocale } from '../providers/useSiteLocale';
 import { churchFormCopyByLocale, copyByLocale, requiredChurchNameByLocale } from './sacrament/copy';
 import { initialStockForm, inputCls, labelCls, linkedChurchNames, visibleStocks, type StockFormState } from './sacrament/form';
 import { LinkedChurchesField } from './sacrament/LinkedChurchesField';
+import { StockScopeField } from './sacrament/StockScopeField';
 import { AddChurchModal, StockCard, type AddChurchModalState } from './sacrament/SacramentSections';
 
 export default function SacramentPage() {
@@ -51,6 +52,7 @@ export default function SacramentPage() {
         notes: stockForm.notes.trim(),
         churchIds: stockForm.churchIds,
         churchNames: linkedChurchNames(stockForm.churchIds, churches),
+        scope: stockForm.scope || undefined,
       });
     },
     onSuccess: async () => {
@@ -114,6 +116,9 @@ export default function SacramentPage() {
                 value={stockForm.location}
                 onChange={e => setStockForm(prev => ({ ...prev, location: e.target.value }))}
               />
+            </div>
+            <div className="col-span-2 sm:col-span-1">
+              <StockScopeField copy={copy} value={stockForm.scope} onChange={scope => setStockForm(prev => ({ ...prev, scope }))} />
             </div>
             <div className="col-span-2">
               <LinkedChurchesField

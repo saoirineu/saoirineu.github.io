@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import {
@@ -14,16 +14,20 @@ import {
   type Donation
 } from '../lib/donations';
 import { getFileUploadLabels } from '../lib/fileUploadLabels';
-import type { WorkReviewStatus } from '../lib/works';
+import { fetchTransportRefunds } from '../lib/sacrament';
+import { fetchWorks, fetchWorksForChurches, type WorkReviewStatus } from '../lib/works';
 import { useAuth } from '../providers/useAuth';
 import { useChurchRecordAccess } from '../providers/useChurchRecordAccess';
 import { useSiteLocale } from '../providers/useSiteLocale';
+import { churchBalances, pendingTransfers } from './donations/balance';
+import { BalanceSection } from './donations/BalanceSection';
 import { donationsCopyByLocale } from './donations/copy';
 import {
   buildDonationInput,
   donationToForm,
   initialDonationFilter,
   initialDonationForm,
+  selectableTransfers,
   validateDonationForm,
   type DonationFormError,
   type DonationFormState
@@ -55,6 +59,35 @@ export default function DonationsPage() {
     queryFn: () => (isAdmin ? fetchDonations() : fetchDonationsForChurches(managedChurchIds)),
     enabled: canRecord
   });
+
+  // Transfers whose transport a church refunds, for the outstanding amounts and the refund form.
+  const transfersQuery = useQuery({
+    queryKey: ['transportRefunds', isAdmin ? 'all' : managedChurchIds.join(',')],
+    queryFn: async () => (isAdmin
+      ? fetchTransportRefunds()
+      : (await Promise.all(managedChurchIds.map(churchId => fetchTransportRefunds(churchId)))).flat()),
+    enabled: canRecord
+  });
+
+  // The same query as the Works page, for the share of the works.
+  const worksQuery = useQuery({
+    queryKey: ['works', isAdmin ? 'all' : managedChurchIds.join(',')],
+    queryFn: () => (isAdmin ? fetchWorks() : fetchWorksForChurches(managedChurchIds)),
+    enabled: canRecord
+  });
+
+  const today = todayDateValue();
+  const donations = useMemo(() => donationsQuery.data ?? [], [donationsQuery.data]);
+  const transfers = useMemo(() => transfersQuery.data ?? [], [transfersQuery.data]);
+  const transfersById = useMemo(() => new Map(transfers.map(transfer => [transfer.id, transfer])), [transfers]);
+  const balances = useMemo(() => churchBalances({
+    churches: churchOptions,
+    works: worksQuery.data ?? [],
+    donations,
+    transfers,
+    today,
+    onlyActive: isAdmin
+  }), [churchOptions, worksQuery.data, donations, transfers, today, isAdmin]);
 
   const churchName = (id: string) => churchOptions.find(church => church.id === id)?.name ?? editing?.churchName ?? id;
 
@@ -125,6 +158,12 @@ export default function DonationsPage() {
   }
 
   const values = { ...form, churchId: form.churchId || defaultChurchId };
+  // A transport refund names the church's transfers still to refund, and keeps those it already named.
+  const formTransfers = selectableTransfers(
+    pendingTransfers(transfers, donations.filter(donation => donation.id !== editing?.id), values.churchId),
+    transfers,
+    values.transportMovementIds
+  );
   const busyDonation = reviewMutation.isPending
     ? reviewMutation.variables?.donation
     : deleteMutation.isPending ? deleteMutation.variables : undefined;
@@ -136,6 +175,15 @@ export default function DonationsPage() {
         <p className="text-sm text-slate-600">{isAdmin ? copy.introAdmin : copy.intro}</p>
         {isAdmin ? <p className="text-xs text-slate-500">{copy.managersHint}</p> : null}
       </div>
+
+      <BalanceSection
+        copy={copy}
+        numberLocale={numberLocale}
+        balances={balances}
+        showChurchNames={isAdmin || churchOptions.length > 1}
+        loading={donationsQuery.isLoading || transfersQuery.isLoading || worksQuery.isLoading}
+        error={donationsQuery.isError || transfersQuery.isError || worksQuery.isError}
+      />
 
       <DonationForm
         key={formKey}
@@ -154,14 +202,18 @@ export default function DonationsPage() {
         errors={errors}
         churchOptions={churchOptions}
         editing={editing}
-        today={todayDateValue()}
+        transfers={formTransfers}
+        transfersLoading={transfersQuery.isLoading}
+        numberLocale={numberLocale}
+        today={today}
         saving={saveMutation.isPending}
         saveError={saveMutation.isError}
         saved={saveMutation.isSuccess}
         onSubmit={() => {
           const found = validateDonationForm(values, {
-            today: todayDateValue(),
-            hasReceipt: !!receiptFile || !!editing?.receiptPath
+            today,
+            hasReceipt: !!receiptFile || !!editing?.receiptPath,
+            savedReason: editing?.reason
           });
           setErrors(found);
           if (found.length === 0) saveMutation.mutate({ values, file: receiptFile });
@@ -177,10 +229,11 @@ export default function DonationsPage() {
         <DonationList
           copy={copy}
           numberLocale={numberLocale}
-          donations={donationsQuery.data ?? []}
+          donations={donations}
           filter={filter}
           setFilter={setFilter}
           churchOptions={churchOptions.length > 1 ? churchOptions : []}
+          transfersById={transfersById}
           isAdmin={isAdmin}
           busyId={busyDonation?.id ?? null}
           actionError={reviewMutation.isError || deleteMutation.isError}

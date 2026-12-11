@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 
+import { churchCategory, type ChurchCategory } from '../lib/icefluQuota';
 import { hasRequiredRole } from '../lib/systemRole';
 import { fetchChurches } from '../lib/works';
 import { useChurchManager } from './useChurchManager';
@@ -11,6 +12,8 @@ export type ChurchOption = {
   name: string;
   /** City and country, to tell apart churches registered under the same name. */
   detail?: string;
+  /** Decides the ICEFLU Brazil quota of its works. */
+  category: ChurchCategory;
 };
 
 /**
@@ -29,13 +32,18 @@ export function useChurchRecordAccess() {
     const churches = churchesQuery.data ?? [];
     if (isAdmin) {
       return churches
-        .map(church => ({ id: church.id, name: church.name, detail: [church.city, church.country].filter(Boolean).join(', ') }))
+        .map(church => ({
+          id: church.id,
+          name: church.name,
+          detail: [church.city, church.country].filter(Boolean).join(', '),
+          category: churchCategory(church)
+        }))
         .sort((a, b) => a.name.localeCompare(b.name) || a.detail.localeCompare(b.detail));
     }
-    return managedChurchIds.map((id, index) => ({
-      id,
-      name: churches.find(church => church.id === id)?.name ?? manager?.churchNames[index] ?? id
-    }));
+    return managedChurchIds.map((id, index) => {
+      const church = churches.find(entry => entry.id === id);
+      return { id, name: church?.name ?? manager?.churchNames[index] ?? id, category: churchCategory(church) };
+    });
   }, [churchesQuery.data, isAdmin, managedChurchIds, manager]);
 
   return {

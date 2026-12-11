@@ -1,4 +1,14 @@
-import type { MovementFields, SacramentItem, SacramentStock, SacramentTransaction } from '../../lib/sacrament';
+import type { QuotaCatalog } from '../../lib/icefluQuota';
+import type {
+  MovementFields,
+  SacramentItem,
+  SacramentStock,
+  SacramentTransaction,
+  StockScope,
+  TransportReimbursement,
+} from '../../lib/sacrament';
+import type { ChurchInfo } from '../../lib/works';
+import { linkedChurchNames } from './form';
 
 // Transfers between stocks (from the group's note): an exit's destination is a stock, never
 // a church, and saving it books the exit here plus a new batch with a matching entry there.
@@ -10,7 +20,7 @@ export type DestinationChoice =
   | { kind: 'none' }
   | { kind: 'stock'; stockId: string; stockName: string }
   /** A stock to create, linked to the churches it will serve, like one made with "New stock". */
-  | { kind: 'new'; name: string; location?: string; churchIds: string[]; churchNames: string[] };
+  | { kind: 'new'; name: string; location?: string; scope?: StockScope; churchIds: string[]; churchNames: string[] };
 
 /** The stocks an exit can go to: every stock but its own, with the churches each serves. */
 export function destinationStockOptions(stocks: SacramentStock[], sourceStockId: string) {
@@ -26,19 +36,61 @@ export function destinationStockOptions(stocks: SacramentStock[], sourceStockId:
 export function destinationChoice(
   value: string,
   stocks: SacramentStock[],
-  newStock: { name: string; location: string; churchIds: string[]; churchNames: string[] },
+  newStock: { name: string; location: string; scope?: StockScope | ''; churchIds: string[]; churchNames: string[] },
 ): DestinationChoice {
   if (value === NEW_STOCK_VALUE) {
     return {
       kind: 'new',
       name: newStock.name.trim(),
       location: newStock.location.trim() || undefined,
+      scope: newStock.scope || undefined,
       churchIds: newStock.churchIds,
       churchNames: newStock.churchNames,
     };
   }
   const stock = stocks.find(candidate => candidate.id === value);
   return stock ? { kind: 'stock', stockId: stock.id, stockName: stock.name } : { kind: 'none' };
+}
+
+// ─── transport refund ──────────────────────────────────────────────────────────
+
+type ChurchRef = { id: string; name: string };
+
+/**
+ * The churches that can be charged for a transfer's transport: those the destination
+ * serves, when Daime goes from a European stock to a local one; null when nothing is due.
+ */
+export function refundChurches(
+  source: SacramentStock | undefined,
+  choice: DestinationChoice,
+  stocks: SacramentStock[],
+  churches: ChurchInfo[],
+): ChurchRef[] | null {
+  if (source?.scope !== 'european') return null;
+  const destination = choice.kind === 'stock'
+    ? stocks.find(stock => stock.id === choice.stockId)
+    : choice.kind === 'new' ? { scope: choice.scope, churchIds: choice.churchIds, churchNames: choice.churchNames } : undefined;
+  if (destination?.scope !== 'local') return null;
+  const ids = destination.churchIds ?? [];
+  const names = linkedChurchNames(ids, churches, destination.churchNames);
+  return ids.map((id, index) => ({ id, name: names[index] }));
+}
+
+/** The church charged: the one picked, or the only one the destination serves. */
+export function chargedChurch(candidates: ChurchRef[], pickedId: string): ChurchRef | undefined {
+  return candidates.find(church => church.id === pickedId) ?? (candidates.length === 1 ? candidates[0] : undefined);
+}
+
+/** The refund for a quantity of this batch, at the rates in force. */
+export function transportRefund(
+  church: ChurchRef,
+  quantity: number,
+  form: SacramentItem['form'],
+  rates: QuotaCatalog['transport'],
+): TransportReimbursement {
+  const unit = form === 'gel' ? 'kg' : 'L';
+  const rate = unit === 'kg' ? rates.gelKgRate : rates.litreRate;
+  return { churchId: church.id, churchName: church.name, quantity, unit, rate, amount: Math.round(quantity * rate * 100) / 100 };
 }
 
 /** A choice that can be saved: a new stock needs a name. */
@@ -83,6 +135,7 @@ export function transferExit(
   destination: Destination,
   ids: { itemId: string; entryId: string },
   createdBy: string,
+  reimbursement?: TransportReimbursement,
 ): Omit<SacramentTransaction, 'id'> {
   return {
     itemId: source.id,
@@ -94,6 +147,7 @@ export function transferExit(
     transferItemId: ids.itemId,
     transferEntryId: ids.entryId,
     createdBy,
+    reimbursement,
   };
 }
 

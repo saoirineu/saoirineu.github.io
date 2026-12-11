@@ -99,8 +99,8 @@ export function workFixture(overrides: Record<string, unknown> = {}) {
     attendees: { total: 20, initiated: 12 },
     sacrament: { stockId: 'stock-1', itemId: 'item-1', itemLabel: '2º grau', quantity: 0.5, unit: 'L' },
     contributions: { collected: 400 },
-    // The defaults, in force while catalogs/icefluQuota does not exist.
-    icefluQuota: { sharePercent: 50, memberRate: 20, visitorRate: 25 },
+    // church-1 is ICEFLU; these are the defaults, in force while catalogs/icefluQuota does not exist.
+    icefluQuota: { category: 'iceflu', sharePercent: 50, memberOfficialRate: 0, memberOtherRate: 20, visitorRate: 25 },
     reviewStatus: 'pre-approved',
     ...overrides
   };
@@ -113,7 +113,8 @@ export function donationFixture(id: string, overrides: Record<string, unknown> =
     churchName: 'Stella Azzurra',
     date: '2026-09-10',
     amount: 350,
-    reason: 'feitio',
+    reason: 'amazon',
+    referenceYear: 2026,
     recipient: 'ICEFLU — Céu do Mapiá',
     method: 'bank-transfer',
     receiptPath: `churches/church-1/donations/${id}/receipt-1-bonifico.pdf`,

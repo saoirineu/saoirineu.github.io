@@ -1,7 +1,19 @@
 import type { UseMutationResult } from '@tanstack/react-query';
 
+import { CHURCH_CATEGORIES, churchCategory, type ChurchCategory } from '../../lib/icefluQuota';
 import type { ChurchInfo } from '../../lib/works';
 import { emptyChurchUsageStats, type ChurchFormState, type ChurchUsageStats } from './form';
+
+function categoryLabel(copy: ChurchesCopy, category: ChurchCategory) {
+  return category === 'iceflu' ? 'ICEFLU' : category === 'approaching' ? copy.approaching : copy.notIceflu;
+}
+
+/** The category, and for a non-ICEFLU church the line it names. */
+function churchCategoryText(copy: ChurchesCopy, church: ChurchInfo) {
+  const category = churchCategory(church);
+  const line = church.lineage?.trim();
+  return category === 'other' && line ? `${copy.notIceflu} · ${line}` : categoryLabel(copy, category);
+}
 
 type FormSectionProps = {
   copy: ChurchesCopy;
@@ -34,6 +46,7 @@ export type ChurchesCopy = {
   name: string;
   lineage: string;
   notIceflu: string;
+  approaching: string;
   otherLineage: string;
   city: string;
   state: string;
@@ -109,29 +122,21 @@ export function ChurchFormSection({
 
         <fieldset className="text-sm text-slate-700">
           <legend>{copy.lineage}</legend>
-          <div className="mt-1 flex flex-wrap gap-4 py-2">
-            <label className="inline-flex items-center gap-2">
-              <input
-                type="radio"
-                name="isIceflu"
-                className="h-4 w-4 border-slate-300 text-slate-900"
-                checked={form.isIceflu}
-                onChange={() => setField('isIceflu', true)}
-              />
-              ICEFLU
-            </label>
-            <label className="inline-flex items-center gap-2">
-              <input
-                type="radio"
-                name="isIceflu"
-                className="h-4 w-4 border-slate-300 text-slate-900"
-                checked={!form.isIceflu}
-                onChange={() => setField('isIceflu', false)}
-              />
-              {copy.notIceflu}
-            </label>
+          <div className="mt-1 flex flex-wrap gap-x-4 gap-y-2 py-2">
+            {CHURCH_CATEGORIES.map(category => (
+              <label key={category} className="inline-flex items-center gap-2">
+                <input
+                  type="radio"
+                  name="churchCategory"
+                  className="h-4 w-4 border-slate-300 text-slate-900"
+                  checked={form.category === category}
+                  onChange={() => setField('category', category)}
+                />
+                {categoryLabel(copy, category)}
+              </label>
+            ))}
           </div>
-          {!form.isIceflu ? (
+          {form.category === 'other' ? (
             <label className="block">
               {copy.otherLineage}
               <input
@@ -286,7 +291,7 @@ function ChurchCard({
       <div className="flex items-start justify-between gap-2">
         <div>
           <h3 className="text-base font-semibold text-slate-900">{church.name}</h3>
-          {church.lineage ? <p className="text-xs text-slate-600">{church.lineage}</p> : null}
+          <p className="text-xs text-slate-600">{churchCategoryText(copy, church)}</p>
         </div>
         <span className="text-[10px] uppercase tracking-wide text-slate-500">{church.id}</span>
       </div>

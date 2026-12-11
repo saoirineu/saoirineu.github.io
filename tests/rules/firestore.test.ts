@@ -596,33 +596,78 @@ describe('guard — work records are church-scoped', () => {
     );
   });
 
-  it('[guard] a new record takes the ICEFLU rates in force and keeps them', async () => {
+  it('[guard] a new record takes the rates in force for its church\'s category and keeps them', async () => {
     const record = (icefluQuota: Record<string, unknown>) => ({ ...workFixture({ icefluQuota }), ...created(MANAGER) });
-    await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record({ sharePercent: 0, memberRate: 20, visitorRate: 25 })));
-    await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record({ sharePercent: 50, memberRate: 0, visitorRate: 25 })));
-    // The old single-minimum shape is not accepted for new records.
+    const iceflu = { category: 'iceflu', sharePercent: 50, memberOfficialRate: 0, memberOtherRate: 20, visitorRate: 25 };
+    await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record({ ...iceflu, sharePercent: 0 })));
+    await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record({ ...iceflu, memberOtherRate: 0 })));
+    // Another category's rates, or the shapes used before categories, are refused for new records.
+    await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record({ category: 'approaching', sharePercent: 50, fardatoRate: 20, visitorRate: 25 })));
+    await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record({ category: 'other' })));
+    await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record({ sharePercent: 50, memberRate: 20, visitorRate: 25 })));
     await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record({ sharePercent: 50, minimumPerPerson: 25 })));
 
     await testEnv.withSecurityRulesDisabled(async context => {
-      await setDoc(doc(context.firestore(), 'catalogs', 'icefluQuota'), { sharePercent: 40, memberRate: 22, visitorRate: 30 });
+      await setDoc(doc(context.firestore(), 'catalogs', 'icefluQuota'), {
+        sharePercent: 40,
+        iceflu: { memberOfficialRate: 5, memberOtherRate: 22, visitorRate: 30 },
+        approaching: { fardatoRate: 18, visitorRate: 28 },
+        transport: { litreRate: 100, gelKgRate: 200 }
+      });
     });
-    await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record({ sharePercent: 50, memberRate: 20, visitorRate: 25 })));
-    await assertSucceeds(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record({ sharePercent: 40, memberRate: 22, visitorRate: 30 })));
+    const newer = { category: 'iceflu', sharePercent: 40, memberOfficialRate: 5, memberOtherRate: 22, visitorRate: 30 };
+    await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record(iceflu)));
+    await assertSucceeds(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record(newer)));
 
     // work-pre was recorded under the defaults and keeps them, whoever edits it.
-    const rerated = { icefluQuota: { sharePercent: 40, memberRate: 22, visitorRate: 30 } };
     await assertSucceeds(updateDoc(doc(as(MANAGER), 'trabalhos', 'work-pre'), { hymnalText: 'O Cruzeiro', ...edited(MANAGER) }));
-    await assertFails(updateDoc(doc(as(MANAGER), 'trabalhos', 'work-pre'), { ...rerated, ...edited(MANAGER) }));
-    await assertFails(updateDoc(doc(as(ADMIN), 'trabalhos', 'work-pre'), { ...rerated, ...edited(ADMIN) }));
+    await assertFails(updateDoc(doc(as(MANAGER), 'trabalhos', 'work-pre'), { icefluQuota: newer, ...edited(MANAGER) }));
+    await assertFails(updateDoc(doc(as(ADMIN), 'trabalhos', 'work-pre'), { icefluQuota: newer, ...edited(ADMIN) }));
   });
 
-  it('[guard] a catalog saved with the old single minimum still sets the visitor rate', async () => {
+  it('[guard] the category comes from the church: joining ICEFLU, or another line', async () => {
+    const record = (icefluQuota: Record<string, unknown>) => ({ ...workFixture({ icefluQuota }), ...created(MANAGER) });
+    const approaching = { category: 'approaching', sharePercent: 50, fardatoRate: 20, visitorRate: 25 };
+    await testEnv.withSecurityRulesDisabled(async context => {
+      await setDoc(doc(context.firestore(), 'churches', 'church-1'), { name: 'Stella Azzurra', lineage: 'ICEFLU', category: 'approaching' });
+    });
+    await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record(workFixture().icefluQuota)));
+    await assertSucceeds(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record(approaching)));
+
+    // A church saved before categories, naming another line, owes nothing.
+    await testEnv.withSecurityRulesDisabled(async context => {
+      await setDoc(doc(context.firestore(), 'churches', 'church-1'), { name: 'Stella Azzurra', lineage: 'Barquinha' });
+    });
+    await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new-2'), record(approaching)));
+    await assertSucceeds(setDoc(doc(as(MANAGER), 'trabalhos', 'new-2'), record({ category: 'other' })));
+  });
+
+  it('[guard] a catalog saved before categories keeps its percentage; the category rates take the defaults', async () => {
     const record = (icefluQuota: Record<string, unknown>) => ({ ...workFixture({ icefluQuota }), ...created(MANAGER) });
     await testEnv.withSecurityRulesDisabled(async context => {
-      await setDoc(doc(context.firestore(), 'catalogs', 'icefluQuota'), { sharePercent: 45, minimumPerPerson: 30 });
+      await setDoc(doc(context.firestore(), 'catalogs', 'icefluQuota'), { sharePercent: 45, memberRate: 22, visitorRate: 30 });
     });
-    await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record({ sharePercent: 45, memberRate: 20, visitorRate: 25 })));
-    await assertSucceeds(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record({ sharePercent: 45, memberRate: 20, visitorRate: 30 })));
+    await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record(workFixture().icefluQuota)));
+    await assertSucceeds(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record({
+      category: 'iceflu', sharePercent: 45, memberOfficialRate: 0, memberOtherRate: 20, visitorRate: 25
+    })));
+  });
+
+  describe('a record saved before church categories', () => {
+    beforeEach(async () => {
+      await testEnv.withSecurityRulesDisabled(async context => {
+        await setDoc(doc(context.firestore(), 'trabalhos', 'work-flat'), {
+          ...workFixture({ icefluQuota: { sharePercent: 50, memberRate: 20, visitorRate: 25 } }),
+          createdBy: MANAGER.uid, createdAt: new Date(), updatedBy: MANAGER.uid, updatedAt: new Date()
+        });
+      });
+    });
+
+    it('[guard] keeps its rates through edits, and does not take a category', async () => {
+      const ref = doc(as(MANAGER), 'trabalhos', 'work-flat');
+      await assertSucceeds(updateDoc(ref, { hymnalText: 'O Cruzeiro', ...edited(MANAGER) }));
+      await assertFails(updateDoc(ref, { icefluQuota: workFixture().icefluQuota, ...edited(MANAGER) }));
+    });
   });
 
   it('[guard] contributions are the amount collected; the venue cost is gone', async () => {
@@ -810,11 +855,12 @@ describe('guard — work records are church-scoped', () => {
     await assertSucceeds(setDoc(doc(as(ADMIN), 'catalogs', 'workTypes'), items));
   });
 
-  it('[guard] only admins set the ICEFLU rates, within range, and members can read them', async () => {
+  it('[guard] only admins set the ICEFLU rates and transport refund, within range, and members can read them', async () => {
     const rates = (who: { uid: string }, overrides: Record<string, unknown> = {}) => ({
       sharePercent: 50,
-      memberRate: 20,
-      visitorRate: 25,
+      iceflu: { memberOfficialRate: 0, memberOtherRate: 20, visitorRate: 25 },
+      approaching: { fardatoRate: 20, visitorRate: 25 },
+      transport: { litreRate: 100, gelKgRate: 200 },
       updatedBy: who.uid,
       updatedAt: serverTimestamp(),
       ...overrides
@@ -823,12 +869,22 @@ describe('guard — work records are church-scoped', () => {
     await assertFails(setDoc(doc(as(USERADMIN), 'catalogs', 'icefluQuota'), rates(USERADMIN)));
     await assertFails(setDoc(doc(as(ADMIN), 'catalogs', 'icefluQuota'), rates(ADMIN, { sharePercent: 120 })));
     await assertFails(setDoc(doc(as(ADMIN), 'catalogs', 'icefluQuota'), { items: [] }));
-    await assertFails(setDoc(doc(as(ADMIN), 'catalogs', 'icefluQuota'), rates(ADMIN, { visitorRate: -5 })));
-    await assertFails(setDoc(doc(as(ADMIN), 'catalogs', 'icefluQuota'), rates(ADMIN, { minimumPerPerson: 25 })));
+    await assertFails(setDoc(doc(as(ADMIN), 'catalogs', 'icefluQuota'), rates(ADMIN, { approaching: { fardatoRate: -5, visitorRate: 25 } })));
+    await assertFails(setDoc(doc(as(ADMIN), 'catalogs', 'icefluQuota'), rates(ADMIN, { iceflu: { memberOfficialRate: 0, visitorRate: 25 } })));
+    await assertFails(setDoc(doc(as(ADMIN), 'catalogs', 'icefluQuota'), rates(ADMIN, { transport: { litreRate: 100 } })));
+    await assertFails(setDoc(doc(as(ADMIN), 'catalogs', 'icefluQuota'), rates(ADMIN, { memberRate: 20 })));
     await assertSucceeds(setDoc(doc(as(ADMIN), 'catalogs', 'icefluQuota'), rates(ADMIN, { sharePercent: 40 })));
     await assertSucceeds(setDoc(doc(as(SUPERADMIN), 'catalogs', 'icefluQuota'), rates(SUPERADMIN)));
     await assertSucceeds(getDoc(doc(as(BOB), 'catalogs', 'icefluQuota')));
     await assertFails(getDoc(doc(anon(), 'catalogs', 'icefluQuota')));
+  });
+
+  it('[guard] a church\'s category is one of the three', async () => {
+    await assertSucceeds(setDoc(doc(as(ALICE), 'churches', 'church-new'), { name: 'Céu do Norte', category: 'approaching' }));
+    await assertFails(setDoc(doc(as(ALICE), 'churches', 'church-bad'), { name: 'Céu do Sul', category: 'partner' }));
+    await assertSucceeds(updateDoc(doc(as(ADMIN), 'churches', 'church-1'), { category: 'other', lineage: 'Barquinha' }));
+    await assertFails(updateDoc(doc(as(ADMIN), 'churches', 'church-1'), { category: 'ICEFLU' }));
+    await assertFails(updateDoc(doc(as(ALICE), 'churches', 'church-1'), { category: 'approaching' }));
   });
 });
 
@@ -897,6 +953,62 @@ describe('guard — the Sacramento area is written by custodians only', () => {
     };
     await assertFails(transfer(ADMIN));
     await assertSucceeds(transfer(CUSTODIAN));
+  });
+
+  describe('a transfer from a European stock to a local one', () => {
+    beforeEach(async () => {
+      await testEnv.withSecurityRulesDisabled(async context => {
+        const db = context.firestore();
+        await setDoc(doc(db, 'sacramentStocks', 'stock-europe'), { name: 'Europa', scope: 'european' });
+        await setDoc(doc(db, 'sacramentStocks', 'stock-local'), { name: 'Roma', scope: 'local', churchIds: ['church-1'] });
+        await setDoc(doc(db, 'sacramentItems', 'item-europe'), { stockId: 'stock-europe', degree: '2', form: 'liquid' });
+      });
+    });
+
+    const exit = (refund: Record<string, unknown> | undefined, extra: Record<string, unknown> = {}) => movement(CUSTODIAN, {
+      itemId: 'item-europe', stockId: 'stock-europe', type: 'exit', quantity: 2,
+      destinationStockId: 'stock-local', destinationStockName: 'Roma', transferItemId: 'item-x', transferEntryId: 'tx-in',
+      ...(refund ? { reimbursement: refund } : {}),
+      ...extra
+    });
+    const refund = (overrides: Record<string, unknown> = {}) => ({
+      churchId: 'church-1', churchName: 'Stella Azzurra', quantity: 2, unit: 'L', rate: 100, amount: 200, ...overrides
+    });
+
+    it('[guard] charges a church the destination serves, at the rate in force', async () => {
+      await assertSucceeds(setDoc(doc(as(CUSTODIAN), 'sacramentTransactions', 'tx-out'), exit(refund())));
+    });
+
+    it('[guard] refuses another rate, a wrong amount, or a church the destination does not serve', async () => {
+      const attempt = (value: Record<string, unknown>) => setDoc(doc(as(CUSTODIAN), 'sacramentTransactions', 'tx-out'), exit(value));
+      await assertFails(attempt(refund({ rate: 90, amount: 180 })));
+      await assertFails(attempt(refund({ amount: 150 })));
+      await assertFails(attempt(refund({ quantity: 1, amount: 100 })));
+      await assertFails(attempt(refund({ churchId: 'church-2' })));
+      await assertFails(attempt(refund({ unit: 'kg', rate: 200, amount: 400 })));
+      await assertFails(attempt(refund({ note: 'extra' })));
+    });
+
+    it('[guard] charges nothing between stocks that are not European to local', async () => {
+      await assertFails(setDoc(doc(as(CUSTODIAN), 'sacramentTransactions', 'tx-out'), exit(refund(), { stockId: 'stock-1' })));
+      await assertFails(setDoc(doc(as(CUSTODIAN), 'sacramentTransactions', 'tx-out'), exit(refund(), { destinationStockId: 'stock-europe' })));
+    });
+
+    it('[guard] keeps the church and rate once booked; a corrected quantity carries its amount', async () => {
+      await testEnv.withSecurityRulesDisabled(async context => {
+        await setDoc(doc(context.firestore(), 'sacramentTransactions', 'tx-out'), exit(refund()));
+      });
+      const ref = doc(as(CUSTODIAN), 'sacramentTransactions', 'tx-out');
+      await assertSucceeds(updateDoc(ref, { quantity: 1.5, reimbursement: refund({ quantity: 1.5, amount: 150 }) }));
+      await assertFails(updateDoc(ref, { quantity: 1, reimbursement: refund({ quantity: 1, amount: 150 }) }));
+      await assertFails(updateDoc(ref, { reimbursement: refund({ quantity: 1.5, amount: 150, churchId: 'church-2' }) }));
+    });
+
+    it('[guard] only custodians book stock scopes', async () => {
+      await assertSucceeds(updateDoc(doc(as(CUSTODIAN), 'sacramentStocks', 'stock-1'), { scope: 'local' }));
+      await assertFails(updateDoc(doc(as(CUSTODIAN), 'sacramentStocks', 'stock-1'), { scope: 'regional' }));
+      await assertFails(updateDoc(doc(as(ADMIN), 'sacramentStocks', 'stock-1'), { scope: 'european' }));
+    });
   });
 
   it('[guard] admins and superadmins without the custodian role only read', async () => {
@@ -971,7 +1083,40 @@ describe('guard — ICEFLU donations are church-scoped', () => {
     await assertFails(attempt({ method: 'crypto' }));
     await assertFails(attempt({ amount: 0 }));
     await assertFails(attempt({ recipient: '' }));
-    await assertSucceeds(attempt({ reason: 'jurua', method: 'in-person', amount: 12.5 }));
+    await assertSucceeds(attempt({ method: 'in-person', amount: 12.5 }));
+  });
+
+  // donationFixture with some fields left out (given as undefined).
+  const donationWithout = (id: string, overrides: Record<string, unknown>) =>
+    Object.fromEntries(Object.entries(donationFixture(id, overrides)).filter(([, value]) => value !== undefined));
+
+  it('[guard] a new donation refunds transport or goes to the Amazon projects, not the reasons used before', async () => {
+    const attempt = (overrides: Record<string, unknown>) =>
+      setDoc(doc(as(MANAGER), 'icefluDonations', 'don-new'), { ...donationWithout('don-new', overrides), ...created(MANAGER) });
+    for (const reason of ['feitio', 'membership', 'jurua']) {
+      await assertFails(attempt({ reason, referenceYear: undefined }));
+    }
+    // A transport refund names the transfers it settles, and no year.
+    await assertFails(attempt({ reason: 'transport', referenceYear: undefined }));
+    await assertFails(attempt({ reason: 'transport', transportMovementIds: [], referenceYear: undefined }));
+    await assertFails(attempt({ reason: 'transport', transportMovementIds: ['tx-1'] }));
+    await assertSucceeds(attempt({ reason: 'transport', transportMovementIds: ['tx-1', 'tx-2'], referenceYear: undefined }));
+    // An Amazon donation names the year of works it pays, and no transfers.
+    await assertFails(attempt({ referenceYear: undefined }));
+    await assertFails(attempt({ referenceYear: '2026' }));
+    await assertFails(attempt({ transportMovementIds: ['tx-1'] }));
+  });
+
+  it('[guard] a donation saved with an earlier reason keeps it through edits', async () => {
+    await testEnv.withSecurityRulesDisabled(async context => {
+      await setDoc(doc(context.firestore(), 'icefluDonations', 'don-legacy'), {
+        ...donationWithout('don-legacy', { reason: 'jurua', referenceYear: undefined }), createdBy: MANAGER.uid, createdAt: new Date(), updatedBy: MANAGER.uid, updatedAt: new Date()
+      });
+    });
+    const ref = doc(as(MANAGER), 'icefluDonations', 'don-legacy');
+    await assertSucceeds(updateDoc(ref, { amount: 300, ...edited(MANAGER) }));
+    await assertFails(updateDoc(ref, { reason: 'feitio', ...edited(MANAGER) }));
+    await assertSucceeds(updateDoc(ref, { reason: 'amazon', referenceYear: 2026, ...edited(MANAGER) }));
   });
 
   it('[guard] a manager cannot file a donation as already reviewed', async () => {

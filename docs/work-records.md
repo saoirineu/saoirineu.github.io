@@ -100,7 +100,8 @@ checked with the requester):
 
 5. **One set of rates for every church**, changed only by admins and superadmins (requester,
    2026-10-22). It is a single document, `catalogs/icefluQuota`, edited in
-   *Lavori → Quote ICEFLU Brasile*.
+   *Lavori → Quote e rimborsi*. Since 2026-12-11 the minimums depend on the church's category
+   (decision 15); the percentage is still common.
 6. **The church owes the larger of the share and the minimum** (confirmed by the December 2026
    notes).
 7. **The worked-out share replaces the hand-entered quota**, and "incluso feitio" is gone. Since
@@ -115,7 +116,8 @@ For the December 2026 notes (requester, 2026-12-02):
 
 10. **The rates stay admin-only**, the note's "per me" notwithstanding.
 11. **Outside the official calendar every participant is charged the visitor rate**, as before;
-    only official-calendar works use members × €20 + visitors × €25.
+    only official-calendar works use members × €20 + visitors × €25. (Records made before
+    2026-12-11 only: decision 15 replaces this for new ones.)
 12. **Records saved before December 2026 are worked out by the new rules.** They are not
     rewritten: the app reads their stored `venueCost` as gone and their single
     `minimumPerPerson` as the visitor rate, with €20 for members (`normalizeIcefluQuota`). Their
@@ -140,6 +142,33 @@ From the requester's note on church managers' access (2026-12-11):
     their church, without any edit control. Works and donations already behaved as the note asks;
     only the copy changed.
 
+From the requester's note on church categories and ICEFLU Brazil quotas (2026-12-11):
+
+> Nella scheda della chiesa prevediamo tre categorie, ICEFLU, in avvicinamento e non ICEFLU.
+> Per le prime due: percentuale comune del 50% sul totale dei contributi raccolti; chiese ICEFLU
+> con quota minima di 0 € per membro ICEFLU nei lavori del calendario ufficiale, 20 € fuori
+> calendario e 25 € per visitatore in entrambi i casi; chiese in avvicinamento con 20 € per
+> fardato e 25 € per visitatore. [...] Applichiamo queste funzioni alle nuove registrazioni.
+
+15. **The church's category decides the quota.** `churches.category` is `iceflu`, `approaching`
+    or `other`, chosen in the church's form. A new work copies the rates in force for its church's
+    category (`workQuotaForCategory`; the rules compare with `currentWorkQuota`):
+    - ICEFLU: members × (€0 in the official calendar, €20 outside it) + visitors × €25;
+    - joining: fardati × €20 + visitors × €25, with no calendar distinction;
+    - not ICEFLU: no quota (`{ category: 'other' }`), the form says so.
+    The share is the larger of that minimum and 50% of everything collected. Every amount is in
+    `catalogs/icefluQuota` and admin-editable. Changing a church's category or the rates later
+    does not rewrite works already recorded.
+16. **Churches saved before categories take theirs from their line**: none recorded or "ICEFLU"
+    is ICEFLU, any other line is not ICEFLU (`churchCategory()` and `churchCategoryOf()` in the
+    rules). No church is "joining" until an admin says so.
+17. **The form's wording follows the category**: «Membri ICEFLU» / «Quota minima per membro
+    ICEFLU» for ICEFLU churches, «Fardati» / «Quota minima per fardato» for joining ones. The
+    explanatory note under the participants is gone.
+18. **Only new records follow these rules.** Records made earlier keep their stored rates and
+    the earlier computation (decisions 11–12) and are left out of the outstanding amounts shown
+    on Donations (see [iceflu-donations.md](iceflu-donations.md)).
+
 ## How it works
 
 ### Collections
@@ -149,7 +178,7 @@ From the requester's note on church managers' access (2026-12-11):
 | `trabalhos/{id}` | managers of the record's church, admins | the work records |
 | `churchManagers/{uid}` | admins | the church an account acts for |
 | `catalogs/workTypes` | admins | the work-type menu |
-| `catalogs/icefluQuota` | admins | the ICEFLU Brazil rates, the same for every church |
+| `catalogs/icefluQuota` | admins | the ICEFLU Brazil share and minimums per church category, and the transport refund rates |
 | `sacramentStocks/{id}.churchIds` | custodians | the churches a stock serves |
 | `sacramentTransactions/work-{workId}` | the `onWorkSacramentChange` Cloud Function | the Daime exit for a record |
 
@@ -226,7 +255,8 @@ buttons, since the next save of the record would overwrite any change made there
   records. Each record shows its calendar and what its quota was based on.
 - **Admin tabs**: *Gestori delle chiese* (pick an account and its church), *Tipi di lavoro*
   (rename, regroup, reorder, deactivate, add; "Altro" is built in and always last) and
-  *Quote ICEFLU Brasile* (the percentage, the minimum per member and per visitor).
+  *Quote e rimborsi* (the common percentage; the minimums for ICEFLU and joining churches; the
+  transport refund per litre and per kg of gel).
 - **Sacrament page**: *Chiese collegate* checklist when creating or editing a stock (custodians),
   showing city/country so churches registered under the same name can be told apart. Managers
   reach the page from the nav bar and see only their church's stocks, with batches and movements
@@ -257,6 +287,17 @@ the new form writes fields the old rules refuse, and the old form writes the han
 the new rules refuse. Nothing needs migrating: no work had been recorded in production by
 2026-10-23 (`onWorkSacramentChange` had not run since it was deployed). Saving
 *Quote ICEFLU Brasile* is optional while the rates stay at 50% and €25.
+
+For the 2026-12-11 changes (church categories, stock scopes, transport refunds, the new donation
+reasons), deploy the Firestore rules and the frontend together: the old form writes work rates
+and donation reasons the new rules refuse, and the new form writes fields the old rules refuse.
+Then, in the app:
+
+1. In *Chiese*, set each church's category; until then it follows its line (decision 16).
+2. On the Sacrament page, mark the European stock(s) and the local ones (*Modifica scorta →
+   Tipo di scorta*). Transfers carry a transport refund only between stocks marked so.
+3. Optionally review *Lavori → Quote e rimborsi* and press save, which also replaces a catalog
+   saved in the earlier shape.
 
 ## Limitations
 

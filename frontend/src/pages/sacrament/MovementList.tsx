@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { DateInput } from '../../components/DateInput';
+import { fetchQuotaCatalog } from '../../lib/icefluQuota';
 import {
   computeCurrentQuantity,
   createTransaction,
@@ -9,6 +10,7 @@ import {
   deleteTransfer,
   fetchTransactions,
   newTransferIds,
+  refundForQuantity,
   TransferInUseError,
   updateTransaction,
   updateTransfer,
@@ -17,14 +19,19 @@ import {
   type SacramentItem,
   type SacramentStock,
   type SacramentTransaction,
+  type StockScope,
   type TransactionType,
+  type TransportReimbursement,
 } from '../../lib/sacrament';
 import type { ChurchInfo } from '../../lib/works';
 import { useSiteLocale } from '../../providers/useSiteLocale';
+import { formatEuro } from '../works/form';
 import type { Copy } from './copy';
 import { formatSacramentDate, inputCls, labelCls, linkedChurchNames } from './form';
 import { LinkedChurchesField } from './LinkedChurchesField';
+import { StockScopeField } from './StockScopeField';
 import {
+  chargedChurch,
   destinationChoice,
   destinationStockOptions,
   exitDestinationLabel,
@@ -33,9 +40,11 @@ import {
   isTransferExit,
   movementFields,
   NEW_STOCK_VALUE,
+  refundChurches,
   transferEntry,
   transferExit,
   transferredItem,
+  transportRefund,
   type DestinationChoice,
 } from './transfer';
 
@@ -49,11 +58,15 @@ type MovementDraft = {
   destination: string;
   newStockName: string;
   newStockLocation: string;
+  newStockScope: StockScope | '';
   newStockChurchIds: string[];
+  /** The church charged for the transport, when the transfer carries a refund. */
+  refundChurchId: string;
 };
 
 const emptyDraft: MovementDraft = {
-  type: 'entry', date: '', missionary: '', quantity: '', notes: '', destination: '', newStockName: '', newStockLocation: '', newStockChurchIds: [],
+  type: 'entry', date: '', missionary: '', quantity: '', notes: '', destination: '',
+  newStockName: '', newStockLocation: '', newStockScope: '', newStockChurchIds: [], refundChurchId: '',
 };
 
 function draftOf(tx: SacramentTransaction): MovementDraft {
@@ -66,8 +79,29 @@ function draftOf(tx: SacramentTransaction): MovementDraft {
     destination: '',
     newStockName: '',
     newStockLocation: '',
+    newStockScope: '',
     newStockChurchIds: [],
+    refundChurchId: '',
   };
+}
+
+/**
+ * The transport refund a transfer carries, as the form shows it: the churches that can be
+ * charged (none: the destination serves no church) and the refund for the church picked.
+ */
+type RefundView = {
+  churches: Array<{ id: string; name: string }>;
+  refund?: TransportReimbursement;
+};
+
+function RefundLine({ copy, refund, locale }: { copy: Copy; refund: TransportReimbursement; locale: string }) {
+  return (
+    <span>
+      {copy.transportRefund}: {refund.quantity.toFixed(2)} {refund.unit} × {formatEuro(refund.rate, locale)} ={' '}
+      <span className="font-semibold">{formatEuro(refund.amount, locale)}</span>
+      {refund.churchName ? ` · ${refund.churchName}` : ''}
+    </span>
+  );
 }
 
 // ─── form fields ──────────────────────────────────────────────────────────────
@@ -83,9 +117,12 @@ type MovementFieldsFormProps = {
   fixedDestination?: string;
   /** Set when editing an exit that named a church before transfers existed. */
   legacyChurch?: string;
+  /** Set when the transfer carries a transport refund. */
+  refund?: RefundView | null;
 };
 
-function MovementFieldsForm({ copy, draft, churches, setDraft, unit, destinationOptions, fixedDestination, legacyChurch }: MovementFieldsFormProps) {
+function MovementFieldsForm({ copy, draft, churches, setDraft, unit, destinationOptions, fixedDestination, legacyChurch, refund }: MovementFieldsFormProps) {
+  const { locale } = useSiteLocale();
   const set = <K extends keyof MovementDraft>(key: K, value: MovementDraft[K]) => setDraft(current => ({ ...current, [key]: value }));
 
   return (
@@ -152,6 +189,9 @@ function MovementFieldsForm({ copy, draft, churches, setDraft, unit, destination
                     <label className={labelCls()}>{copy.stockLocation}</label>
                     <input type="text" className={inputCls('w-full')} value={draft.newStockLocation} onChange={e => set('newStockLocation', e.target.value)} />
                   </div>
+                  <div>
+                    <StockScopeField copy={copy} value={draft.newStockScope} onChange={scope => set('newStockScope', scope)} />
+                  </div>
                   <div className="sm:col-span-2">
                     <LinkedChurchesField
                       copy={copy}
@@ -164,6 +204,33 @@ function MovementFieldsForm({ copy, draft, churches, setDraft, unit, destination
               )}
               {draft.destination && <p className="mt-1 text-xs text-slate-500">{copy.transferHint}</p>}
             </>
+          )}
+          {refund && fixedDestination === undefined && (
+            <div className="mt-2 space-y-1 rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
+              <p>{copy.refundHint}</p>
+              {refund.churches.length === 0 ? (
+                <p className="font-medium text-red-700">{copy.refundNoChurch}</p>
+              ) : (
+                <>
+                  <label className={labelCls()} htmlFor="refund-church">{copy.refundChurch}</label>
+                  <select
+                    id="refund-church"
+                    className={inputCls('w-full')}
+                    value={refund.refund?.churchId ?? draft.refundChurchId}
+                    onChange={e => set('refundChurchId', e.target.value)}
+                  >
+                    {refund.churches.length > 1 && <option value="">{copy.selectChurch}</option>}
+                    {refund.churches.map(church => (
+                      <option key={church.id} value={church.id}>{church.name}</option>
+                    ))}
+                  </select>
+                </>
+              )}
+              {refund.refund && <p><RefundLine copy={copy} refund={refund.refund} locale={locale} /></p>}
+            </div>
+          )}
+          {refund?.refund && fixedDestination !== undefined && (
+            <p className="mt-1 text-xs text-amber-900"><RefundLine copy={copy} refund={refund.refund} locale={locale} /></p>
           )}
         </div>
       )}
@@ -199,10 +266,14 @@ export function MovementList({ item, stocks, churches, copy, uid, canEdit }: Mov
     queryFn: () => fetchTransactions(item.id),
   });
 
+  // The transport refund rates in force; only custodians book transfers.
+  const ratesQuery = useQuery({ queryKey: ['icefluQuota'], queryFn: fetchQuotaCatalog, enabled: canEdit });
+
   const transactions: SacramentTransaction[] = txQuery.data ?? [];
   const balance = computeCurrentQuantity(transactions);
   const unit = item.form === 'gel' ? copy.kg : copy.liters;
-  const stockName = stocks.find(stock => stock.id === item.stockId)?.name ?? '';
+  const sourceStock = stocks.find(stock => stock.id === item.stockId);
+  const stockName = sourceStock?.name ?? '';
   const destinationOptions = destinationStockOptions(stocks, item.stockId);
 
   const choiceOf = (values: MovementDraft): DestinationChoice =>
@@ -210,14 +281,41 @@ export function MovementList({ item, stocks, churches, copy, uid, canEdit }: Mov
       ? destinationChoice(values.destination, stocks, {
         name: values.newStockName,
         location: values.newStockLocation,
+        scope: values.newStockScope,
         churchIds: values.newStockChurchIds,
         churchNames: linkedChurchNames(values.newStockChurchIds, churches),
       })
       : { kind: 'none' };
-  const canSave = (values: MovementDraft) => !!values.date && !!values.quantity && isDestinationReady(choiceOf(values));
+
+  /** The refund a new transfer carries, or null when it carries none. */
+  const refundOf = (values: MovementDraft): RefundView | null => {
+    const candidates = refundChurches(sourceStock, choiceOf(values), stocks, churches);
+    if (!candidates) return null;
+    const church = chargedChurch(candidates, values.refundChurchId);
+    const rates = ratesQuery.data?.transport;
+    return {
+      churches: candidates,
+      refund: church && rates ? transportRefund(church, parseFloat(values.quantity) || 0, item.form, rates) : undefined,
+    };
+  };
+  /** An existing transfer's refund, following a corrected quantity. */
+  const storedRefundOf = (tx: SacramentTransaction, values: MovementDraft): RefundView | null =>
+    tx.reimbursement ? { churches: [], refund: refundForQuantity(tx.reimbursement, parseFloat(values.quantity) || 0) } : null;
+
+  const canSave = (values: MovementDraft) => {
+    if (!values.date || !values.quantity || !isDestinationReady(choiceOf(values))) return false;
+    const refund = refundOf(values);
+    return !refund || !!refund.refund;
+  };
 
   /** Books an exit to another stock: here, and as a new batch with its entry there. */
-  async function saveTransfer(choice: Exclude<DestinationChoice, { kind: 'none' }>, fields: MovementFields, existingExitId?: string) {
+  async function saveTransfer(
+    choice: Exclude<DestinationChoice, { kind: 'none' }>,
+    fields: MovementFields,
+    refund: RefundView | null,
+    existingExitId?: string,
+  ) {
+    if (refund && !refund.refund) throw new Error(copy.refundNoChurch);
     const ids = newTransferIds();
     const destination = choice.kind === 'new'
       ? { stockId: ids.stockId, stockName: choice.name }
@@ -225,12 +323,12 @@ export function MovementList({ item, stocks, churches, copy, uid, canEdit }: Mov
     const exitId = existingExitId ?? ids.exitId;
     await writeTransfer({
       newStock: choice.kind === 'new'
-        ? { id: ids.stockId, name: choice.name, location: choice.location, churchIds: choice.churchIds, churchNames: choice.churchNames }
+        ? { id: ids.stockId, name: choice.name, location: choice.location, scope: choice.scope, churchIds: choice.churchIds, churchNames: choice.churchNames }
         : undefined,
       itemId: ids.itemId,
       item: transferredItem(item, stockName, destination.stockId),
       exitId,
-      exit: transferExit(item, fields, destination, { itemId: ids.itemId, entryId: ids.entryId }, uid),
+      exit: transferExit(item, fields, destination, { itemId: ids.itemId, entryId: ids.entryId }, uid, refund?.refund),
       entryId: ids.entryId,
       entry: transferEntry(destination, fields, { itemId: ids.itemId, exitId }, { stockId: item.stockId, stockName }, uid),
       updateExistingExit: !!existingExitId,
@@ -251,7 +349,7 @@ export function MovementList({ item, stocks, churches, copy, uid, canEdit }: Mov
     mutationFn: async () => {
       const fields = movementFields(draft);
       const choice = choiceOf(draft);
-      if (choice.kind !== 'none') return saveTransfer(choice, fields);
+      if (choice.kind !== 'none') return saveTransfer(choice, fields, refundOf(draft));
       await createTransaction({ itemId: item.id, stockId: item.stockId, type: draft.type, ...fields, createdBy: uid });
     },
     onSuccess: async () => {
@@ -266,7 +364,7 @@ export function MovementList({ item, stocks, churches, copy, uid, canEdit }: Mov
       const fields = movementFields(editDraft);
       if (isTransferExit(tx)) return updateTransfer(tx, fields);
       const choice = choiceOf(editDraft);
-      if (choice.kind !== 'none') return saveTransfer(choice, fields, tx.id);
+      if (choice.kind !== 'none') return saveTransfer(choice, fields, refundOf(editDraft), tx.id);
       await updateTransaction(tx.id, { type: editDraft.type, ...fields });
     },
     onSuccess: async () => {
@@ -316,7 +414,15 @@ export function MovementList({ item, stocks, churches, copy, uid, canEdit }: Mov
       {/* new movement form */}
       {canEdit && showForm && (
         <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2">
-          <MovementFieldsForm copy={copy} draft={draft} churches={churches} setDraft={setDraft} unit={unit} destinationOptions={destinationOptions} />
+          <MovementFieldsForm
+            copy={copy}
+            draft={draft}
+            churches={churches}
+            setDraft={setDraft}
+            unit={unit}
+            destinationOptions={destinationOptions}
+            refund={refundOf(draft)}
+          />
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -379,6 +485,7 @@ export function MovementList({ item, stocks, churches, copy, uid, canEdit }: Mov
                         destinationOptions={destinationOptions}
                         fixedDestination={isTransferExit(tx) ? tx.destinationStockName ?? '—' : undefined}
                         legacyChurch={!isTransferExit(tx) ? tx.destinationChurchName : undefined}
+                        refund={isTransferExit(tx) ? storedRefundOf(tx, editDraft) : refundOf(editDraft)}
                       />
                       <div className="flex flex-wrap items-center gap-2">
                         <button
@@ -424,6 +531,11 @@ export function MovementList({ item, stocks, churches, copy, uid, canEdit }: Mov
                         {isTransferExit(tx) ? (
                           <span title={copy.transferExitHint} className="ml-1 rounded-full bg-[rgba(15,111,87,0.12)] px-1.5 py-0.5 text-[color:var(--brand-green)]">
                             {copy.transfer}
+                          </span>
+                        ) : null}
+                        {tx.reimbursement ? (
+                          <span className="mt-0.5 block text-amber-800">
+                            <RefundLine copy={copy} refund={tx.reimbursement} locale={locale} />
                           </span>
                         ) : null}
                       </>

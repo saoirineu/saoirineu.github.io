@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { DEFAULT_ICEFLU_QUOTA } from '../../lib/icefluQuota';
+import { DEFAULT_QUOTA_CATALOG, workQuotaForCategory, type WorkQuotaRates } from '../../lib/icefluQuota';
 import type { SacramentItem, SacramentStock } from '../../lib/sacrament';
 import type { Work } from '../../lib/works';
 import {
@@ -13,7 +13,8 @@ import {
   isOfficialCalendar,
   parseCount,
   parseDecimal,
-  parseQuotaRates,
+  parseQuotaCatalog,
+  quotaCatalogToForm,
   sacramentItemLabel,
   stocksForChurch,
   summarizeWorks,
@@ -46,7 +47,14 @@ const workTypes = [
   { id: 'concentracao', label: 'Concentração (15 e 30)', category: 'official' as const, active: true },
   { id: 'cura', label: 'Trabalho de Cura', category: 'other' as const, active: true }
 ];
-const rates = DEFAULT_ICEFLU_QUOTA;
+// An ICEFLU church under the December 2026 amounts: 50%, members €0 / €20, visitors €25.
+const rates: Extract<WorkQuotaRates, { category: 'iceflu' }> = {
+  category: 'iceflu', sharePercent: 50, memberOfficialRate: 0, memberOtherRate: 20, visitorRate: 25
+};
+const approaching: Extract<WorkQuotaRates, { category: 'approaching' }> = {
+  category: 'approaching', sharePercent: 50, fardatoRate: 20, visitorRate: 25
+};
+const legacy: WorkQuotaRates = { category: 'legacy', sharePercent: 50, memberRate: 20, visitorRate: 25 };
 
 function makeForm(overrides: Partial<WorkFormState> = {}): WorkFormState {
   return {
@@ -74,7 +82,7 @@ function makeWork(overrides: Partial<Work> = {}): Work {
     attendees: { total: 20, initiated: 12 },
     sacrament: { stockId: 'stock-1', itemId: 'item-1', quantity: 0.75, unit: 'L' },
     contributions: { collected: 400 },
-    icefluQuota: { sharePercent: 50, memberRate: 20, visitorRate: 25 },
+    icefluQuota: rates,
     reviewStatus: 'pre-approved',
     ...overrides
   };
@@ -172,7 +180,7 @@ describe('works payload', () => {
         unit: 'L'
       },
       contributions: { collected: 400 },
-      icefluQuota: { sharePercent: 50, memberRate: 20, visitorRate: 25 }
+      icefluQuota: rates
     });
   });
 
@@ -216,7 +224,7 @@ describe('works payload', () => {
   });
 
   it('gives a new record the rates in force, while a saved one keeps its own', () => {
-    const newer = { sharePercent: 40, memberRate: 22, visitorRate: 30 };
+    const newer = workQuotaForCategory({ ...DEFAULT_QUOTA_CATALOG, sharePercent: 40 }, 'approaching');
     const fresh = buildWorkInput({ form: makeForm(), churchName: 'Stella Azzurra', workTypes, otherLabel: 'Altro', sacramentOptions: options, rates: newer });
     expect(fresh.icefluQuota).toEqual(newer);
 
@@ -230,7 +238,7 @@ describe('works payload', () => {
       rates: newer,
       existing
     });
-    expect(edited.icefluQuota).toEqual({ sharePercent: 50, memberRate: 20, visitorRate: 25 });
+    expect(edited.icefluQuota).toEqual(rates);
   });
 
   it('keeps the saved batch and label when they are no longer offered', () => {
@@ -264,57 +272,77 @@ describe('works payload', () => {
 });
 
 describe('works ICEFLU quota', () => {
-  // 20 participants, 12 ICEFLU members: the minimum is 12 × €20 + 8 × €25 = €440.
+  // 20 participants, 12 ICEFLU members, 8 visitors.
   const base = { collected: 400, total: 20, initiated: 12, officialCalendar: true, rates };
 
-  it('owes the share of everything collected when it is above the minimum', () => {
-    expect(computeWorkQuota({ ...base, collected: 1000 })).toEqual({
-      share: 500,
-      members: 12,
-      visitors: 8,
-      minimum: 440,
-      owed: 500
+  it('charges ICEFLU members nothing at official-calendar works, visitors €25', () => {
+    expect(computeWorkQuota({ ...base, collected: 0 })).toEqual({
+      share: 0, initiated: 12, initiatedRate: 0, visitors: 8, visitorRate: 25, everyoneAsVisitors: false, minimum: 200, owed: 200
     });
   });
 
-  it('owes members × member rate + visitors × visitor rate when the share falls below it', () => {
-    expect(computeWorkQuota(base)).toEqual({ share: 200, members: 12, visitors: 8, minimum: 440, owed: 440 });
+  it('charges ICEFLU members €20 at any other work, visitors still €25', () => {
+    // 12 × €20 + 8 × €25 = €440, above the €200 share.
+    expect(computeWorkQuota({ ...base, officialCalendar: false })).toEqual({
+      share: 200, initiated: 12, initiatedRate: 20, visitors: 8, visitorRate: 25, everyoneAsVisitors: false, minimum: 440, owed: 440
+    });
   });
 
-  it('charges every participant the visitor rate outside the official calendar', () => {
-    expect(computeWorkQuota({ ...base, officialCalendar: false })).toEqual({ share: 200, members: 0, visitors: 20, minimum: 500, owed: 500 });
+  it('charges a church joining ICEFLU €20 per fardado and €25 per visitor, in or out of the calendar', () => {
+    for (const officialCalendar of [true, false]) {
+      expect(computeWorkQuota({ ...base, officialCalendar, rates: approaching })).toMatchObject({
+        initiated: 12, initiatedRate: 20, visitors: 8, visitorRate: 25, minimum: 440, owed: 440
+      });
+    }
+  });
+
+  it('owes the share of everything collected when it is above the minimum', () => {
+    expect(computeWorkQuota({ ...base, collected: 1000 })).toMatchObject({ share: 500, minimum: 200, owed: 500 });
+  });
+
+  it('owes nothing, and works out nothing, for a non-ICEFLU church', () => {
+    expect(computeWorkQuota({ ...base, rates: { category: 'other' } })).toBeNull();
+    expect(workQuota(makeWork({ icefluQuota: { category: 'other' } }))).toBeNull();
+    expect(summarizeWorks([makeWork({ icefluQuota: { category: 'other' } })]).quota).toBe(0);
+  });
+
+  it('works out a record from before categories by the rules it was saved under', () => {
+    // Official calendar: 12 × €20 + 8 × €25; outside it, all 20 as visitors.
+    expect(computeWorkQuota({ ...base, rates: legacy })).toMatchObject({ initiated: 12, visitors: 8, minimum: 440, owed: 440 });
+    expect(computeWorkQuota({ ...base, officialCalendar: false, rates: legacy }))
+      .toMatchObject({ initiated: 0, visitors: 20, everyoneAsVisitors: true, minimum: 500, owed: 500 });
   });
 
   it('owes nothing for a work with no participants and no contributions', () => {
-    expect(computeWorkQuota({ ...base, collected: 0, total: 0, initiated: 0 })).toEqual({
-      share: 0, members: 0, visitors: 0, minimum: 0, owed: 0
-    });
+    expect(computeWorkQuota({ ...base, collected: 0, total: 0, initiated: 0 })).toMatchObject({ share: 0, minimum: 0, owed: 0 });
   });
 
   it('rounds the share to the cent', () => {
-    const quota = computeWorkQuota({ ...base, collected: 255.5, rates: { sharePercent: 12.5, memberRate: 0, visitorRate: 0 } });
+    const quota = computeWorkQuota({ ...base, collected: 255.5, rates: { ...approaching, sharePercent: 12.5, fardatoRate: 0, visitorRate: 0 } });
     expect(quota).toMatchObject({ share: 31.94, owed: 31.94 });
   });
 
   it('reads a saved record with the rates it keeps', () => {
-    expect(workQuota(makeWork())).toMatchObject({ share: 200, owed: 440 });
-    expect(workQuota(makeWork({ icefluQuota: { sharePercent: 100, memberRate: 0, visitorRate: 0 } }))).toMatchObject({ share: 400, owed: 400 });
+    expect(workQuota(makeWork())).toMatchObject({ share: 200, minimum: 200, owed: 200 });
+    expect(workQuota(makeWork({ icefluQuota: { ...rates, sharePercent: 100 } }))).toMatchObject({ share: 400, owed: 400 });
   });
 
   it('previews the complete quota when the form figures are valid', () => {
-    expect(formWorkQuota(makeForm(), true, rates)).toEqual({ share: 200, members: 12, visitors: 8, minimum: 440, owed: 440 });
+    expect(formWorkQuota(makeForm(), false, rates)).toEqual({
+      share: 200, initiated: 12, initiatedRate: 20, visitors: 8, visitorRate: 25, everyoneAsVisitors: false, minimum: 440, owed: 440
+    });
   });
 
   it('shows the share before participant counts are entered', () => {
     const form = { ...initialWorkForm(), contributionsCollected: '1000' };
-    expect(formWorkQuota(form, true, rates)).toEqual({ share: 500, members: null, visitors: null, minimum: null, owed: null });
-    expect(formWorkQuota(form, null, rates)).toEqual({ share: 500, members: null, visitors: null, minimum: null, owed: null });
+    expect(formWorkQuota(form, true, rates)).toMatchObject({ share: 500, initiated: null, visitors: null, minimum: null, owed: null });
   });
 
-  it('uses the supplied rates', () => {
-    const customRates = { sharePercent: 40, memberRate: 10, visitorRate: 30 };
-    expect(formWorkQuota(makeForm(), true, customRates))
-      .toEqual({ share: 160, members: 12, visitors: 8, minimum: 360, owed: 360 });
+  it('waits for the work type before working out an ICEFLU church\'s minimum, not a joining church\'s', () => {
+    expect(formWorkQuota(makeForm(), null, rates))
+      .toMatchObject({ share: 200, initiatedRate: null, initiated: null, minimum: null, owed: null });
+    expect(formWorkQuota(makeForm(), null, approaching))
+      .toMatchObject({ share: 200, initiatedRate: 20, initiated: 12, minimum: 440, owed: 440 });
   });
 
   it.each([
@@ -322,36 +350,36 @@ describe('works ICEFLU quota', () => {
     { contributionsCollected: 'invalid' },
     { contributionsCollected: '-1' }
   ])('keeps the minimum visible while the contributions are incomplete or invalid: %j', overrides => {
-    expect(formWorkQuota(makeForm(overrides), true, rates))
-      .toEqual({ share: null, members: 12, visitors: 8, minimum: 440, owed: null });
-  });
-
-  it('waits for the work calendar classification before calculating the minimum', () => {
-    expect(formWorkQuota(makeForm(), null, rates))
-      .toEqual({ share: 200, members: null, visitors: null, minimum: null, owed: null });
+    expect(formWorkQuota(makeForm(overrides), false, rates)).toMatchObject({ share: null, minimum: 440, owed: null });
   });
 
   it('needs a valid pair of counts in both cases', () => {
     for (const official of [true, false]) {
       for (const overrides of [{ totalAttendees: '' }, { initiatedAttendees: 'invalid' }, { initiatedAttendees: '21' }]) {
         expect(formWorkQuota(makeForm(overrides), official, rates))
-          .toEqual({ share: 200, members: null, visitors: null, minimum: null, owed: null });
+          .toMatchObject({ share: 200, initiated: null, visitors: null, minimum: null, owed: null });
       }
     }
   });
 
   it('accepts zero participants', () => {
     expect(formWorkQuota(makeForm({ totalAttendees: '0', initiatedAttendees: '0' }), false, rates))
-      .toEqual({ share: 200, members: 0, visitors: 0, minimum: 0, owed: 200 });
+      .toMatchObject({ share: 200, initiated: 0, visitors: 0, minimum: 0, owed: 200 });
   });
 
-  it('accepts admin rates up to 100% with both minimum amounts', () => {
-    expect(parseQuotaRates('50', '20', '25')).toEqual({ sharePercent: 50, memberRate: 20, visitorRate: 25 });
-    expect(parseQuotaRates('12,5', '0', '0')).toEqual({ sharePercent: 12.5, memberRate: 0, visitorRate: 0 });
-    expect(parseQuotaRates('101', '20', '25')).toBeNull();
-    expect(parseQuotaRates('', '20', '25')).toBeNull();
-    expect(parseQuotaRates('50', 'venti', '25')).toBeNull();
-    expect(parseQuotaRates('50', '20', '')).toBeNull();
+  it('previews nothing for a non-ICEFLU church', () => {
+    expect(formWorkQuota(makeForm(), true, { category: 'other' })).toBeNull();
+  });
+
+  it('accepts admin amounts with a percentage up to 100 and every rate filled', () => {
+    const form = quotaCatalogToForm(DEFAULT_QUOTA_CATALOG);
+    expect(parseQuotaCatalog(form)).toEqual(DEFAULT_QUOTA_CATALOG);
+    expect(parseQuotaCatalog({ ...form, sharePercent: '12,5', transportGelKgRate: '180,50' }))
+      .toEqual({ ...DEFAULT_QUOTA_CATALOG, sharePercent: 12.5, transport: { litreRate: 100, gelKgRate: 180.5 } });
+    expect(parseQuotaCatalog({ ...form, sharePercent: '101' })).toBeNull();
+    expect(parseQuotaCatalog({ ...form, sharePercent: '' })).toBeNull();
+    expect(parseQuotaCatalog({ ...form, icefluMemberOtherRate: 'venti' })).toBeNull();
+    expect(parseQuotaCatalog({ ...form, approachingVisitorRate: '' })).toBeNull();
   });
 });
 
@@ -394,7 +422,8 @@ describe('works list helpers', () => {
   ];
 
   it('totals participants, Daime by unit, and money', () => {
-    // Each record owes the €440 minimum (12 members, 8 visitors), above its share.
+    // Official-calendar works of an ICEFLU church: each owes its 8 visitors × €25 = €200,
+    // which also covers the share of the €400 records (€200) and of the €100 one (€50).
     expect(summarizeWorks(works)).toEqual({
       count: 3,
       attendees: 60,
@@ -402,7 +431,7 @@ describe('works list helpers', () => {
       liters: 0.75,
       kg: 0.25,
       collected: 900,
-      quota: 1320
+      quota: 600
     });
   });
 

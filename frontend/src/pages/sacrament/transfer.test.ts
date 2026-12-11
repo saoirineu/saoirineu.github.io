@@ -1,16 +1,20 @@
 import { describe, expect, it } from 'vitest';
 
-import type { SacramentItem, SacramentStock } from '../../lib/sacrament';
+import { DEFAULT_QUOTA_CATALOG } from '../../lib/icefluQuota';
+import { refundForQuantity, type SacramentItem, type SacramentStock } from '../../lib/sacrament';
 import {
+  chargedChurch,
   destinationChoice,
   destinationStockOptions,
   exitDestinationLabel,
   isDestinationReady,
   movementFields,
   NEW_STOCK_VALUE,
+  refundChurches,
   transferEntry,
   transferExit,
   transferredItem,
+  transportRefund,
 } from './transfer';
 
 const stocks: SacramentStock[] = [
@@ -114,5 +118,61 @@ describe('exitDestinationLabel', () => {
   it('prefers the stock and falls back to the church older exits named', () => {
     expect(exitDestinationLabel({ id: 't', itemId: 'i', stockId: 's', type: 'exit', date: '', quantity: 1, destinationStockName: 'Milano' })).toBe('Milano');
     expect(exitDestinationLabel({ id: 't', itemId: 'i', stockId: 's', type: 'exit', date: '', quantity: 1, destinationChurchName: 'Céu da Lua' })).toBe('Céu da Lua');
+  });
+});
+
+describe('the transport refund', () => {
+  const europe: SacramentStock = { id: 's-europe', name: 'Europa', scope: 'european' };
+  const all = [europe, { ...stocks[0], scope: 'local' as const }, { ...stocks[1], scope: 'european' as const }, stocks[2]];
+  const churches = [{ id: 'c1', name: 'Céu do Norte (renamed)' }];
+  const to = (stockId: string) => destinationChoice(stockId, all, { name: '', location: '', churchIds: [], churchNames: [] });
+
+  it('applies from a European stock to a local one, charging a church the destination serves', () => {
+    expect(refundChurches(europe, to('s-milano'), all, churches)).toEqual([
+      { id: 'c1', name: 'Céu do Norte (renamed)' },
+      { id: 'c2', name: 'Céu da Estrela' },
+    ]);
+  });
+
+  it('does not apply between other stocks, or without a destination', () => {
+    expect(refundChurches(europe, to('s-roma'), all, churches)).toBeNull();
+    expect(refundChurches(europe, to('s-torino'), all, churches)).toBeNull();
+    expect(refundChurches(europe, { kind: 'none' }, all, churches)).toBeNull();
+    expect(refundChurches(all[1], to('s-roma'), all, churches)).toBeNull();
+    expect(refundChurches(undefined, to('s-milano'), all, churches)).toBeNull();
+  });
+
+  it('applies to a local stock created by the transfer, which may serve no church yet', () => {
+    const newStock = { name: 'Bologna', location: '', scope: 'local' as const, churchIds: ['c9'], churchNames: ['Céu de Trieste'] };
+    expect(refundChurches(europe, destinationChoice(NEW_STOCK_VALUE, all, newStock), all, churches)).toEqual([{ id: 'c9', name: 'Céu de Trieste' }]);
+    expect(refundChurches(europe, destinationChoice(NEW_STOCK_VALUE, all, { ...newStock, churchIds: [], churchNames: [] }), all, churches)).toEqual([]);
+    expect(refundChurches(europe, destinationChoice(NEW_STOCK_VALUE, all, { ...newStock, scope: '' }), all, churches)).toBeNull();
+  });
+
+  it('charges the church picked, or the only one', () => {
+    const two = [{ id: 'c1', name: 'A' }, { id: 'c2', name: 'B' }];
+    expect(chargedChurch(two, 'c2')).toEqual({ id: 'c2', name: 'B' });
+    expect(chargedChurch(two, '')).toBeUndefined();
+    expect(chargedChurch([two[0]], '')).toEqual(two[0]);
+    expect(chargedChurch([], '')).toBeUndefined();
+  });
+
+  it('is the quantity times the rate for the batch\'s form', () => {
+    const rates = DEFAULT_QUOTA_CATALOG.transport;
+    expect(transportRefund({ id: 'c1', name: 'A' }, 2.5, 'liquid', rates)).toEqual({
+      churchId: 'c1', churchName: 'A', quantity: 2.5, unit: 'L', rate: 100, amount: 250,
+    });
+    expect(transportRefund({ id: 'c1', name: 'A' }, 0.333, 'gel', rates)).toMatchObject({ unit: 'kg', rate: 200, amount: 66.6 });
+  });
+
+  it('follows a corrected quantity at the rate it was booked with', () => {
+    const refund = transportRefund({ id: 'c1', name: 'A' }, 2, 'liquid', { litreRate: 90, gelKgRate: 200 });
+    expect(refundForQuantity(refund, 1.5)).toEqual({ ...refund, quantity: 1.5, amount: 135 });
+  });
+
+  it('rides on the transfer\'s exit', () => {
+    const refund = transportRefund({ id: 'c1', name: 'A' }, 5, 'liquid', DEFAULT_QUOTA_CATALOG.transport);
+    const exit = transferExit(source, fields, { stockId: 's-milano', stockName: 'Milano' }, { itemId: 'i', entryId: 'e' }, 'felix', refund);
+    expect(exit.reimbursement).toEqual(refund);
   });
 });

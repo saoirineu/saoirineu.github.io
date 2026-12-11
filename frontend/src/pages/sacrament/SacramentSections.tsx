@@ -22,6 +22,7 @@ import { ChurchFormSection, type ChurchesCopy } from '../churches/ChurchesSectio
 import { buildChurchPayload, initialChurchForm, type ChurchFormState } from '../churches/form';
 import type { Copy } from './copy';
 import { LinkedChurchesField } from './LinkedChurchesField';
+import { StockScopeField } from './StockScopeField';
 import { MovementList } from './MovementList';
 import { isStockOpen, rememberStockOpen } from './openStocks';
 import {
@@ -41,6 +42,7 @@ import {
   itemToItemForm,
   labelCls,
   linkedChurchNames,
+  stockScopeLabel,
   stockToStockForm,
   toDateInputValue,
   type BatchSort,
@@ -645,6 +647,8 @@ export function StockCard({ stock, stocks, churches, copy, uid, canEdit, onReque
         // [] unlinks every church; see updateStock.
         churchIds: stockEditForm.churchIds,
         churchNames: linkedChurchNames(stockEditForm.churchIds, churches),
+        // Left blank, the scope is cleared (see updateStock).
+        scope: stockEditForm.scope || undefined,
       }),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ['sacramentStocks'] });
@@ -686,6 +690,9 @@ export function StockCard({ stock, stocks, churches, copy, uid, canEdit, onReque
                   onChange={e => setStockEditForm(prev => ({ ...prev, location: e.target.value }))}
                 />
               </div>
+              <div>
+                <StockScopeField copy={copy} value={stockEditForm.scope} onChange={scope => setStockEditForm(prev => ({ ...prev, scope }))} />
+              </div>
               <div className="sm:col-span-2">
                 <LinkedChurchesField
                   copy={copy}
@@ -706,7 +713,14 @@ export function StockCard({ stock, stocks, churches, copy, uid, canEdit, onReque
             </div>
           ) : (
             <>
-              <h2 className="text-base font-semibold text-[color:var(--brand-ink)]">{stock.name}</h2>
+              <h2 className="text-base font-semibold text-[color:var(--brand-ink)]">
+                {stock.name}
+                {stock.scope ? (
+                  <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 align-middle text-xs font-medium text-slate-600">
+                    {stockScopeLabel(copy, stock.scope)}
+                  </span>
+                ) : null}
+              </h2>
               {stock.location && (
                 <p className="text-xs text-slate-500">{stock.location}</p>
               )}

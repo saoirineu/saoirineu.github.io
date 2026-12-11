@@ -14,7 +14,7 @@ import {
 } from 'firebase/firestore';
 
 import { db } from './firebase';
-import { normalizeIcefluQuota, type IcefluQuotaRates } from './icefluQuota';
+import { isChurchCategory, normalizeWorkQuota, workQuotaPayload, type ChurchCategory, type WorkQuotaRates } from './icefluQuota';
 import { ITALIAN_REFERENCE_CHURCHES } from './profileCatalog';
 import {
   asOptionalNumber,
@@ -47,8 +47,9 @@ export type Work = {
   venueText?: string;
   hymnalText?: string;
   /**
-   * Shown as ICEFLU members, with visitors derived as total - initiated and never stored.
-   * Before the 2026-10-20 meeting these were fardados and bianchi; older records keep that meaning.
+   * `initiated` is shown as ICEFLU members, or as fardados for a church in the process of
+   * joining; visitors are derived as total - initiated and never stored. Before the
+   * 2026-10-20 meeting these were fardados and bianchi; older records keep that meaning.
    */
   attendees: { total: number; initiated: number };
   sacrament?: {
@@ -63,8 +64,11 @@ export type Work = {
    * still hold a `venueCost`; it no longer counts and is dropped at their next save.
    */
   contributions: { collected: number };
-  /** The ICEFLU Brazil rates in force when the record was created; the rules keep them fixed. */
-  icefluQuota: IcefluQuotaRates;
+  /**
+   * The ICEFLU Brazil rates in force when the record was created, for its church's category;
+   * the rules keep them fixed.
+   */
+  icefluQuota: WorkQuotaRates;
   reviewStatus: WorkReviewStatus;
   reviewedAt?: Timestamp;
   reviewedBy?: string;
@@ -124,7 +128,7 @@ function mapWork(id: string, value: unknown): Work {
     contributions: {
       collected: asOptionalNumber(contributions.collected) ?? 0
     },
-    icefluQuota: normalizeIcefluQuota(data.icefluQuota),
+    icefluQuota: normalizeWorkQuota(data.icefluQuota),
     reviewStatus: data.reviewStatus === 'reviewed' ? 'reviewed' : 'pre-approved',
     reviewedAt: asOptionalTimestamp(data.reviewedAt) ?? undefined,
     reviewedBy: asOptionalString(data.reviewedBy),
@@ -168,11 +172,7 @@ function workPayload(input: WorkInput) {
     contributions: {
       collected: input.contributions.collected
     },
-    icefluQuota: {
-      sharePercent: input.icefluQuota.sharePercent,
-      memberRate: input.icefluQuota.memberRate,
-      visitorRate: input.icefluQuota.visitorRate
-    }
+    icefluQuota: workQuotaPayload(input.icefluQuota)
   };
 }
 
@@ -249,6 +249,8 @@ export type ChurchInfo = {
   state?: string;
   country?: string;
   lineage?: string;
+  /** As saved; read it through churchCategory(), which covers churches saved before categories. */
+  category?: ChurchCategory;
   leaderName?: string;
   leaderEmail?: string;
   churchEmail?: string;
@@ -281,6 +283,7 @@ export async function fetchChurches(): Promise<ChurchInfo[]> {
         state: typeof data.state === 'string' ? data.state : undefined,
         country: typeof data.country === 'string' ? data.country : undefined,
         lineage: typeof data.lineage === 'string' ? data.lineage : undefined,
+        category: isChurchCategory(data.category) ? data.category : undefined,
         leaderName: typeof data.leaderName === 'string' ? data.leaderName : undefined,
         leaderEmail: typeof data.leaderEmail === 'string' ? data.leaderEmail : undefined,
         churchEmail: typeof data.churchEmail === 'string' ? data.churchEmail : undefined,
@@ -301,6 +304,7 @@ export type ChurchInput = {
   state?: string;
   country?: string;
   lineage?: string;
+  category?: ChurchCategory;
   leaderName?: string;
   leaderEmail?: string;
   churchEmail?: string;
@@ -316,6 +320,7 @@ function buildChurchFirestorePayload(input: ChurchInput, includeCreatedAt = true
     state: input.state || undefined,
     country: input.country || undefined,
     lineage: input.lineage || undefined,
+    category: input.category,
     leaderName: input.leaderName || undefined,
     leaderEmail: input.leaderEmail || undefined,
     churchEmail: input.churchEmail || undefined,
@@ -348,6 +353,7 @@ export async function updateChurch(id: string, input: Partial<ChurchInput>) {
     state: input.state,
     country: input.country,
     lineage: input.lineage,
+    category: input.category,
     leaderName: input.leaderName,
     leaderEmail: input.leaderEmail,
     churchEmail: input.churchEmail,
@@ -357,7 +363,11 @@ export async function updateChurch(id: string, input: Partial<ChurchInput>) {
     updatedAt: Timestamp.now()
   });
 
-  return updateDoc(ref, payload as Record<string, unknown>);
+  // A church that joins ICEFLU or enters it no longer names another line.
+  return updateDoc(ref, {
+    ...(payload as Record<string, unknown>),
+    ...('lineage' in input && !input.lineage ? { lineage: deleteField() } : {})
+  });
 }
 
 export async function deleteChurch(id: string) {

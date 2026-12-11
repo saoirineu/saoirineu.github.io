@@ -14,7 +14,7 @@ import {
 import { deleteObject, ref, uploadBytes } from 'firebase/storage';
 
 import { db, storage } from './firebase';
-import { asOptionalNumber, asOptionalString, asOptionalTimestamp, asRecord } from './firestoreData';
+import { asOptionalNumber, asOptionalString, asOptionalTimestamp, asRecord, asStringArray } from './firestoreData';
 import { getUploadContentType, validateUploadFile } from './uploads';
 import type { WorkReviewStatus } from './works';
 
@@ -24,11 +24,24 @@ import type { WorkReviewStatus } from './works';
 // like work records. Receipts live in Storage under the donation's own folder:
 // churches/{churchId}/donations/{donationId}/receipt-*.
 
-export type DonationReason = 'feitio' | 'membership' | 'jurua';
+// Since December 2026 a church's donation either refunds the transport of Daime sent to it
+// from a European stock ('transport', naming the transfers it settles) or goes to the
+// environmental and social projects in the Amazon ('amazon', naming the year of works it
+// pays). The reasons used before stay on the donations that have them; no new one takes them.
+export type CurrentDonationReason = 'transport' | 'amazon';
+export type LegacyDonationReason = 'feitio' | 'membership' | 'jurua';
+export type DonationReason = CurrentDonationReason | LegacyDonationReason;
 export type DonationMethod = 'bank-transfer' | 'in-person';
 
-export const DONATION_REASONS: DonationReason[] = ['feitio', 'membership', 'jurua'];
+/** The reasons a new donation can take. */
+export const DONATION_REASONS: CurrentDonationReason[] = ['transport', 'amazon'];
+export const LEGACY_DONATION_REASONS: LegacyDonationReason[] = ['feitio', 'membership', 'jurua'];
+export const ALL_DONATION_REASONS: DonationReason[] = [...DONATION_REASONS, ...LEGACY_DONATION_REASONS];
 export const DONATION_METHODS: DonationMethod[] = ['bank-transfer', 'in-person'];
+
+export function isCurrentDonationReason(reason: unknown): reason is CurrentDonationReason {
+  return DONATION_REASONS.includes(reason as CurrentDonationReason);
+}
 
 export type Donation = {
   id: string;
@@ -39,6 +52,10 @@ export type Donation = {
   /** EUR. */
   amount: number;
   reason: DonationReason;
+  /** With reason 'transport': the transfers (exits in sacramentTransactions) this donation refunds. */
+  transportMovementIds?: string[];
+  /** With reason 'amazon': the year of works whose contributions this donation pays. */
+  referenceYear?: number;
   recipient: string;
   method: DonationMethod;
   receiptPath: string;
@@ -54,7 +71,8 @@ export type Donation = {
 
 export type DonationInput = Pick<
   Donation,
-  'churchId' | 'churchName' | 'date' | 'amount' | 'reason' | 'recipient' | 'method' | 'receiptPath' | 'receiptName'
+  | 'churchId' | 'churchName' | 'date' | 'amount' | 'reason' | 'transportMovementIds' | 'referenceYear'
+  | 'recipient' | 'method' | 'receiptPath' | 'receiptName'
 >;
 
 const donationsRef = collection(db, 'icefluDonations');
@@ -67,7 +85,9 @@ function mapDonation(id: string, value: unknown): Donation {
     churchName: asOptionalString(data.churchName) ?? '',
     date: asOptionalString(data.date) ?? '',
     amount: asOptionalNumber(data.amount) ?? 0,
-    reason: DONATION_REASONS.includes(data.reason as DonationReason) ? (data.reason as DonationReason) : 'feitio',
+    reason: ALL_DONATION_REASONS.includes(data.reason as DonationReason) ? (data.reason as DonationReason) : 'feitio',
+    transportMovementIds: data.reason === 'transport' ? asStringArray(data.transportMovementIds) : undefined,
+    referenceYear: data.reason === 'amazon' ? asOptionalNumber(data.referenceYear) : undefined,
     recipient: asOptionalString(data.recipient) ?? '',
     method: data.method === 'in-person' ? 'in-person' : 'bank-transfer',
     receiptPath: asOptionalString(data.receiptPath) ?? '',
@@ -132,23 +152,32 @@ export async function deleteDonationReceipt(path: string) {
   }
 }
 
-function donationPayload(input: DonationInput) {
-  return {
+/** `absent` stands for a field the reason does not take: left out on create, removed on update. */
+function donationPayload(input: DonationInput, absent: () => unknown) {
+  const transport = input.reason === 'transport' && input.transportMovementIds?.length;
+  const amazon = input.reason === 'amazon' && input.referenceYear !== undefined;
+  const payload: Record<string, unknown> = {
     churchId: input.churchId,
     churchName: input.churchName,
     date: input.date,
     amount: input.amount,
     reason: input.reason,
+    transportMovementIds: transport ? input.transportMovementIds : absent(),
+    referenceYear: amazon ? input.referenceYear : absent(),
     recipient: input.recipient,
     method: input.method,
     receiptPath: input.receiptPath,
     receiptName: input.receiptName
   };
+  for (const key of Object.keys(payload)) {
+    if (payload[key] === undefined) delete payload[key];
+  }
+  return payload;
 }
 
 export async function createDonation(id: string, input: DonationInput, uid: string) {
   return setDoc(doc(donationsRef, id), {
-    ...donationPayload(input),
+    ...donationPayload(input, () => undefined),
     reviewStatus: 'pre-approved' satisfies WorkReviewStatus,
     createdBy: uid,
     createdAt: serverTimestamp(),
@@ -163,7 +192,7 @@ export async function createDonation(id: string, input: DonationInput, uid: stri
  */
 export async function updateDonation(id: string, input: DonationInput, options: { uid: string; keepReview: boolean }) {
   const payload: Record<string, unknown> = {
-    ...donationPayload(input),
+    ...donationPayload(input, () => deleteField()),
     updatedBy: options.uid,
     updatedAt: serverTimestamp()
   };

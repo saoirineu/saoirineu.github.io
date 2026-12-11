@@ -51,7 +51,11 @@ detalhes em [email-delivery.md](email-delivery.md#the-mail-queue). Nenhum client
 ### churches
 - nome
 - localizacao: { cidade, uf, pais?, coords? }
-- linhagem? (campo `lineage`: "ICEFLU" quando marcada como ICEFLU no formulario; senao o nome livre da outra linha)
+- category?: `iceflu` | `approaching` (em aproximacao a ICEFLU) | `other` (nao ICEFLU), desde 2026-12-11;
+  decide a quota ICEFLU Brasil dos trabalhos. Igrejas gravadas antes nao tem o campo: a categoria vem da
+  linhagem (vazia ou "ICEFLU" e `iceflu`, outra e `other`), em `churchCategory()` (`lib/icefluQuota.ts`) e
+  `churchCategoryOf()` (rules). Criar: qualquer conta logada; editar e excluir: admins
+- linhagem? (campo `lineage`: "ICEFLU" para `iceflu`; o nome livre da outra linha para `other`; ausente para `approaching`)
 - leaderName?, leaderEmail?, churchEmail?
 - centros ICEFLU Italia catalogados no frontend e persistidos quando possivel: Casa Regina della Pace, Stella Azzurra, Casa Maria delle Rose, Luce di Misericordia, Estrela d'Oriente, Leone Bianco, Céu do Panda
 - responsaveis: ref[](pessoas)
@@ -105,11 +109,18 @@ Comportamento, permissoes e limitacoes: [work-records.md](work-records.md).
   `icefluBrazilQuota` digitado (incluia o feitio) saiu com a reuniao de 2026-10-20. Registros
   anteriores a dezembro de 2026 podem ter ainda `venueCost` (custo da estrutura), que nao conta
   mais e some no proximo salvamento
-- icefluQuota: { sharePercent, memberRate, visitorRate }: as cotas de `catalogs/icefluQuota` em
-  vigor quando o registro foi criado; as regras as fixam depois. Quota devida = maior entre
-  collected x sharePercent% e o minimo: no calendario oficial membros x memberRate + visitatori x
-  visitorRate, fora dele total x visitorRate. Registros antigos guardam { sharePercent,
-  minimumPerPerson }, lido como visitorRate com memberRate 20; o proximo salvamento grava a forma nova
+- icefluQuota: as cotas de `catalogs/icefluQuota` em vigor para a categoria da igreja quando o registro
+  foi criado; as regras as fixam depois (mudar as cotas ou a categoria nao reescreve trabalhos ja gravados).
+  Desde 2026-12-11, conforme a categoria:
+  - `{ category: 'iceflu', sharePercent, memberOfficialRate, memberOtherRate, visitorRate }`
+  - `{ category: 'approaching', sharePercent, fardatoRate, visitorRate }` (`initiated` sao os fardados)
+  - `{ category: 'other' }`: igreja nao ICEFLU, sem quota
+  Quota devida = maior entre collected x sharePercent% e o minimo: initiated x tarifa (membro no calendario
+  oficial ou fora dele, ou fardado) + visitatori x visitorRate.
+  Registros anteriores, sem `category`: { sharePercent, memberRate, visitorRate } (no calendario oficial
+  membros x memberRate + visitatori x visitorRate, fora dele total x visitorRate), ou ainda { sharePercent,
+  minimumPerPerson }, lido como visitorRate com memberRate 20 e gravado na forma { sharePercent, memberRate,
+  visitorRate } no proximo salvamento. Esses registros nao entram nos valores pendentes de Doacoes
 - reviewStatus: `pre-approved` | `reviewed`; reviewedAt?, reviewedBy? (so quando `reviewed`)
 - createdBy, createdAt, updatedBy, updatedAt
 - Efeito colateral: a Cloud Function `onWorkSacramentChange` mantem uma saida em
@@ -125,7 +136,12 @@ comportamento e limitacoes: [iceflu-donations.md](iceflu-donations.md).
 - churchId, churchName (fixos apos a criacao)
 - date: `YYYY-MM-DD`
 - amount: number > 0 (euros)
-- reason: `feitio` (copertura feitio) | `membership` (associativo) | `jurua` (Juruá)
+- reason: `transport` (rimborso spese di trasporto e sacramento) | `amazon` (donazioni per progetti ambientali
+  e sociali in Amazzonia), desde 2026-12-11. As causais anteriores `feitio` | `membership` | `jurua` ficam
+  nas doacoes que as tem (uma edicao pode mante-las), mas nenhuma doacao nova as recebe
+- transportMovementIds?: string[] (1..50), so com `transport`: as saidas de transferencia
+  (`sacramentTransactions` com `reimbursement`) que a doacao reembolsa; citadas, saem dos valores pendentes
+- referenceYear?: int, so com `amazon`: o ano dos trabalhos cujos contributos a doacao paga (escolhido pelo gestor)
 - recipient: string (destinatario, texto livre)
 - method: `bank-transfer` (bonifico) | `in-person` (a mano)
 - receiptPath, receiptName: arquivo em Storage `churches/{churchId}/donations/{donationId}/receipt-*`
@@ -146,10 +162,13 @@ Listas de opcoes editaveis por admins; leitura para usuarios verificados.
 - `catalogs/workTypes`: items: [{ id, label, category: `official`|`other`, active }]. Enquanto
   o documento nao existe, o app usa o rascunho `DEFAULT_WORK_TYPES` de `lib/workTypes.ts`
   (calendario oficial ainda a revisar). `other` e reservado e sempre oferecido no fim do menu.
-- `catalogs/icefluQuota`: { sharePercent (0..100), memberRate (EUR), visitorRate (EUR), updatedBy, updatedAt }
-  (antes de dezembro de 2026: minimumPerPerson, lido como visitorRate).
-  Iguais para todas as igrejas; so admins/superadmins escrevem. Sem o documento valem 50%, 20 EUR por membro e
-  25 EUR por visitante (notas de dezembro de 2026), repetidos em `DEFAULT_ICEFLU_QUOTA` e em `hasCurrentIcefluQuota` (rules).
+- `catalogs/icefluQuota`: { sharePercent (0..100), iceflu: { memberOfficialRate, memberOtherRate, visitorRate },
+  approaching: { fardatoRate, visitorRate }, transport: { litreRate, gelKgRate }, updatedBy, updatedAt } (EUR).
+  So admins/superadmins escrevem. Sem o documento valem 50%; ICEFLU 0 EUR por membro no calendario oficial,
+  20 fora dele, 25 por visitante; em aproximacao 20 por fardado e 25 por visitante; transporte 100 EUR por litro
+  e 200 por kg de gel (notas de 2026-12-11), repetidos em `DEFAULT_QUOTA_CATALOG` e em `currentWorkQuota`/
+  `currentTransportRate` (rules). Um documento gravado antes de 2026-12-11 ({ sharePercent, memberRate,
+  visitorRate }) conserva so a percentagem; as tarifas por categoria tomam os valores padrao ate o proximo salvamento.
 
 ### conceitos (planejado — sem codigo ainda; opcional, espelho SKOS/OWL)
 - id (URI ou slug)
@@ -162,16 +181,23 @@ veem a pagina mas nao alteram nada: o ICEFLU Italia reserva o registro aos seus 
 Os gestores das igrejas (`churchManagers`) veem na pagina so os estoques vinculados a sua igreja, sem
 alterar nada (2026-12-11); o filtro e da pagina, as regras de leitura continuam abertas a qualquer conta logada.
 Fonte de verdade dos campos: `frontend/src/lib/sacrament.ts`.
-- `sacramentStocks/{id}`: name, location?, notes?, churchIds?, churchNames?, createdAt, updatedAt — locais/depositos
+- `sacramentStocks/{id}`: name, location?, notes?, churchIds?, churchNames?, scope?, createdAt, updatedAt — locais/depositos
   de estoque. `churchIds` lista as igrejas que o estoque atende (pode ser mais de uma): os gestores delas usam
-  o Daime dele nos registros de trabalho. Os custodians alteram o vinculo.
+  o Daime dele nos registros de trabalho. Os custodians alteram o vinculo. `scope`: `european` (o Daime que a
+  Stella Azzurra traz do Brasil) | `local` (atende igrejas), desde 2026-12-11; sem o campo, nenhum dos dois.
 - `sacramentItems/{id}`: stockId, degree, concentration?, form (`liquid`|`gel`), originChurchId?,
   originChurchName?, responsiblePerson?, feitioDate?, feitioDateEnd?, notes?, sourceStockId?, sourceStockName?,
   sourceItemId?, createdAt, updatedAt. Os `source*` marcam um lote criado por uma transferencia (de onde veio o Daime).
 - `sacramentTransactions/{id}`: itemId, stockId, type (`entry`|`exit`), date, missionaryName?,
   destinationChurchId?, destinationChurchName?, quantity, notes?, createdBy?, createdAt, workId?,
   destinationStockId?, destinationStockName?, transferItemId?, transferEntryId?, sourceStockId?, sourceStockName?,
-  transferExitId?.
+  transferExitId?, reimbursement?.
+  `reimbursement` (2026-12-11): { churchId, churchName?, quantity, unit (`L`|`kg`), rate, amount }, so na saida de
+  uma transferencia de um estoque `european` para um `local`: o reembolso do transporte adiantado pela Stella
+  Azzurra, a cargo de uma igreja que o estoque de destino atende (o custodian escolhe se houver varias). As regras
+  exigem a tarifa em vigor para a unidade (que segue a forma do lote), quantity igual a da saida e
+  amount = quantity x rate; depois igreja, unidade e tarifa nao mudam, e uma quantidade corrigida leva o novo amount.
+  A pagina sempre o grava quando ele se aplica; as regras nao conseguem exigi-lo.
   Transferencias entre estoques (2026-12-02): a saida tem como destino um estoque, nunca uma igreja
   (`destinationChurch*` so em saidas antigas e nas dos registros de trabalho). Ao salvar, um unico
   `writeBatch` grava a saida, um lote novo no estoque de destino (copia do lote de origem, com `source*`)
@@ -227,7 +253,7 @@ senao `email-<hash>` ou `name-<hash>`.
 
 ## Notas de modelagem
 - Campos que referenciam taxonomias (papel, temas) devem usar labels/ids SKOS para alinhar UI/tooltips.
-- `trabalhos` segue a especificacao de 2026-09-10: data, luogo, tipo de trabalho, innario, participantes (total/membros ICEFLU, que eram fardados ate a reuniao de 2026-10-20), Daime (lote do estoque da igreja + quantidade), contributi raccolti e quota ICEFLU Brasile. A reuniao de 2026-10-20 acrescentou o custo da estrutura, as contribuicoes liquidas, a quota calculada (cotas em `catalogs/icefluQuota`) e o calendario oficial.
+- `trabalhos` segue a especificacao de 2026-09-10: data, luogo, tipo de trabalho, innario, participantes (total/membros ICEFLU, que eram fardados ate a reuniao de 2026-10-20), Daime (lote do estoque da igreja + quantidade), contributi raccolti e quota ICEFLU Brasile. A reuniao de 2026-10-20 acrescentou o custo da estrutura, as contribuicoes liquidas, a quota calculada (cotas em `catalogs/icefluQuota`) e o calendario oficial. As notas de 2026-12-11 fizeram as cotas dependerem da categoria da igreja (`churches.category`).
 - Perfil do usuario cobre fardado? (bool), data e quem fardou (ref), igreja de fardamento e vinculos.
 - Inscricoes de eventos vivem em `events/{eventId}/registrations` (anexos no Firebase Storage, path administrativo guardado); `events/{eventId}/capacity/{bucket}` eh o agregado publico de vagas.
 - Ha privilegios administrativos cumulativos no app: `useradmin` aprova usuarios, `custodian` gerencia Sacramento, `eventadmin` cria/gerencia eventos, `admin` visualiza dados operacionais (e herda `eventadmin`), enquanto `superadmin` tambem gerencia privilegios de usuarios.
