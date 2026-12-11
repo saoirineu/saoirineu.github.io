@@ -1,11 +1,55 @@
 # Email delivery
 
 Every portal email — signup confirmation, ICEFLU approval and needs-revision
-notices, leader review requests, payment verification — is sent by Cloud
-Functions through a **PHP relay hosted on the santodaime.it cPanel account**.
+notices, admin notices, leader review requests, payment verification — goes
+through the same Cloud Functions queue. Each attempt tries the **Mailjet Send
+API v3.1** over HTTPS first. If Mailjet fails, the attempt tries the **PHP relay
+on the santodaime.it cPanel account**, which stays installed as the fallback.
 
-Cloud Functions do **not** speak SMTP. That is deliberate and non-obvious, so
-the reasoning is recorded below.
+## Mailjet configuration
+
+- From and Reply-To are both `info@santodaime.it`, the inbox people already use,
+  with the display name `Portal Integração ICEFLU`. The relay sends the same
+  headers, so a message looks the same whichever path delivered it.
+- The [Send API v3.1](https://dev.mailjet.com/docs/email-api/send-api-v31/send-basic-email)
+  request contains one plain-text message with all recipients in `To`. Open and
+  click tracking are disabled to preserve confirmation and review links.
+- The `info@santodaime.it` sender must be Active for the API key. Keep a single
+  SPF TXT record at `santodaime.it`, with value
+  `v=spf1 +mx +a +ip4:86.107.32.140/24 include:spf.mailjet.com ~all`. Set the TXT
+  record at `mailjet._domainkey.santodaime.it` to the value in the Mailjet SPF/DKIM
+  Authentication tab. Keep the hosting's `default._domainkey` and the existing
+  DMARC policy. Verify SPF and DKIM directly against `ns1.dnshigh.com` and in
+  Mailjet with `GET /v3/REST/dns` and `POST /v3/REST/dns/{dns_ID}/check`.
+- Before the first deploy, send one real API test with the portal payload. Check
+  the received message for SPF and DKIM passes, DKIM alignment with
+  `santodaime.it`, absence of Mailjet branding, and the From and Reply-To headers.
+  The 2026-12-11 test reached Gmail about two seconds after the API call, with
+  `dkim=pass header.i=@santodaime.it` and `dmarc=pass`. SPF passes for Mailjet's
+  own bounce domain (`bnc3.mailjet.com`), so DMARC aligns through DKIM alone.
+- Judge delivery by the received message, not by Mailjet's per-message status.
+  On this account `GET /v3/REST/message/{id}` and the dashboard kept showing
+  "queued" for minutes after the message was already in the inbox. Mailjet's
+  SPF/DKIM page can also flip between OK and Error from one check to the next
+  while the published records stay correct, probably because Serverplan's
+  nameservers answer its checker only intermittently. Compare the records with
+  `dig` against `ns1.dnshigh.com` before changing them.
+
+## Mailjet credentials and rotation
+
+`MAILJET_API_KEY` and `MAILJET_SECRET_KEY` are Cloud Functions secrets. Put the
+pair in `docs/credentials/mailjet.env` (gitignored), one `NAME=value` assignment
+per line. To install or rotate them, update that file, check that the credentials
+can see the Active sender with `GET /v3/REST/sender`, and run:
+
+```bash
+make mailjet-secrets
+GOOGLE_CLOUD_QUOTA_PROJECT=sao-irineu make deploy-functions
+```
+
+A redeploy makes the functions pick up the new secret versions. If the previous
+credentials are still valid, retire them after confirming that the new versions
+send successfully. Keep key values out of logs and git.
 
 ## Why not SMTP
 
@@ -35,7 +79,7 @@ Things that were tried and did **not** help:
   policy and cannot reject a submission or drop a connection. It looked guilty
   only because it landed the same morning as the SMTP switch.
 
-## How the relay works
+## How the fallback relay works
 
 `santodaime.it` and `mail.santodaime.it` resolve to the same machine
 (`86.107.32.140`), so a PHP script on the hosting account hands mail to the
@@ -48,7 +92,8 @@ Cloud Function ──HTTPS POST──> https://www.santodaime.it/portal-mail/rel
                                       └── PHP mail() ──> local Exim ──> recipient
 ```
 
-- Caller: `sendPortalMail()` in [`functions/src/index.ts`](../functions/src/index.ts).
+- Caller: `sendPortalMail()` in [`functions/src/index.ts`](../functions/src/index.ts),
+  after a Mailjet failure.
 - Endpoint source: [`scripts/portal-mail/relay.php`](../scripts/portal-mail/relay.php).
 - Deployed at `public_html/portal-mail/` on the cPanel account.
 
@@ -71,9 +116,9 @@ The two files are uploaded through **cPanel → File Manager →
 After editing `relay.php`, re-upload it. Nothing else is needed; there is no
 build step on the hosting side.
 
-## Rotating the shared secret
+## Rotating the relay's shared secret
 
-The token exists in **two places that must match**, or mail stops:
+The token exists in **two places that must match** for the fallback to work:
 
 1. `MAIL_RELAY_TOKEN` in Firebase Secret Manager
 2. `RELAY_TOKEN` in `relay-config.php` on the hosting
@@ -83,7 +128,7 @@ To rotate:
 ```bash
 # 1. put the new value in docs/credentials/mail-relay.env (gitignored)
 make mail-relay-secret          # pushes it to Secret Manager
-make deploy-functions           # functions pick up the new secret version
+GOOGLE_CLOUD_QUOTA_PROJECT=sao-irineu make deploy-functions
 # 2. update relay-config.php with the same value and re-upload it
 ```
 
@@ -92,14 +137,23 @@ version they were deployed with.
 
 ## Failure modes
 
+`sendPortalMail()` requires both an HTTP 2xx and a per-message `success` from
+Mailjet. Timeouts, network errors, HTTP errors (including rate limits), and
+missing or rejected message results all trigger the relay. The portal records
+which provider accepted the message. Mailjet's `success` confirms acceptance by
+the provider. The [Free plan can queue mail beyond its 200-per-day allowance](https://documentation.mailjet.com/hc/en-us/articles/19154256993051-Understanding-Mailjet-Free-Plan-Limits).
+If the API accepts it for later delivery, the relay does not run. Check the
+Mailjet message history for delivery, provider-side queues and bounces.
+
 Since September 2026 the hosting's bot protection intermittently refuses requests
 from Google Cloud before they reach `relay.php`: some get a `403` page titled
 "Visitor anti-robot validation", others never open a connection (`fetch failed`
 after ~10 s). The relay's own log has no line for those requests. A support
 ticket to Serverplan asks them to exempt `/portal-mail/` from that protection.
 
-`sendPortalMail()` throws when the relay answers anything other than 2xx. It is
-called only by the mail queue; everything else calls `deliverOrQueue()`.
+The relay must return HTTP 2xx. If both routes fail, `sendPortalMail()` throws
+and the queue records the failure for retry. Portal features send through
+`deliverOrQueue()`.
 
 ## The mail queue
 
@@ -107,10 +161,10 @@ Every portal email goes through `deliverOrQueue()`
 ([`functions/src/mailQueueRuntime.ts`](../functions/src/mailQueueRuntime.ts)),
 which writes it to `mailQueue/{id}` and tries it at once. Account confirmation and the
 Firestore-trigger emails (membership decisions, admin notices, review requests) get a
-second try two seconds later, because the hosting's refusals are often per request;
-the emails sent while a leader answers a review do not, to keep that page quick. When
-the relay still refuses, `retryQueuedMail` (every 5 minutes) keeps trying. Attempts
-made on the spot do not advance the schedule:
+second try two seconds later. Emails sent while a leader answers a review skip the
+second immediate attempt to keep that page quick. `retryQueuedMail` runs every five
+minutes and tries pending emails when they are due. Attempts made on the spot do not
+advance the schedule:
 
 | After failed attempt | 1 | 2 | 3 | 4 | 5 | 6+ |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -119,7 +173,7 @@ made on the spot do not advance the schedule:
 
 An email stops being retried when:
 
-- **it is delivered** (`status: sent`);
+- **a provider accepts it** (`status: sent`);
 - **it no longer applies** (`cancelled`): before every attempt a guard re-checks the
   data, so a late email never contradicts it — a decision email only goes out if the
   profile still has that status, an admin notice only while the submission is still
@@ -131,8 +185,8 @@ An email stops being retried when:
 Queueing is idempotent for triggers (the document id comes from the event id, so a
 redelivered event does not send twice), and each attempt is claimed in a transaction,
 so the immediate attempt and a scheduled retry never send the same email together.
-If the relay accepts an email but the response is lost, the retry sends it again:
-a rare duplicate is preferred to a lost email.
+If a provider accepts an email and the response is lost, the relay fallback or a
+later retry may send it again. A rare duplicate is preferred to a lost email.
 
 The queue is closed to every client in the rules: queued emails contain confirmation
 and review links.
@@ -168,8 +222,8 @@ A person waiting on the login page should not depend on retries, so:
 `/admin/users` lists the signups that never confirmed their address (user
 administrators and superadmins). For each one, `listUnverifiedSignupsCallable` also
 reads `mailQueue/verification-{uid}`, so the panel says whether our confirmation
-email was sent (and when), is being retried (refusals so far, next attempt; the
-relay's last error on hover), was given up on after 24 hours, or was never queued.
+email was sent (and when), is being retried (refusals so far, next attempt and
+the last delivery error on hover), was given up on after 24 hours, or was never queued.
 The panel refreshes every minute while any of them is pending. Firebase's fallback
 email leaves no record, so it never appears there.
 
@@ -181,20 +235,20 @@ Firebase's fallback, which needs the person's own session. The button reports
 nothing was sent (too many emails this hour, links requested too quickly, account
 gone).
 
-If the hosting stays unreliable, the lasting alternative is a transactional
-provider (Brevo, Resend, Mailchimp Transactional): a `sendPortalMail()` change plus
-new secrets, with SPF/DKIM added for `info@santodaime.it`.
-
 ## Diagnosing
 
 ```bash
 # is the endpoint alive? (405 = up and refusing GET, as designed)
 curl -s -o /dev/null -w '%{http_code}\n' https://www.santodaime.it/portal-mail/relay.php
 
-# what did the functions see?
-gcloud logging read 'resource.labels.service_name="sendverificationemailcallable" AND severity>=WARNING' \
-  --project sao-irineu --limit 10 --freshness=1h
+# which Mailjet attempts failed, which route accepted mail, and what did the queue do?
+gcloud logging read 'textPayload:"MAIL_"' --project sao-irineu --freshness=1h
 ```
+
+Search by marker. `MAIL_SENT_VIA_MAILJET` and `MAIL_SENT_VIA_RELAY` identify the
+route that accepted the email, and `MAIL_MAILJET_FAILED` records the failure
+that triggered the fallback. Mailjet errors include the HTTP status and a
+provider error code when available.
 
 ```bash
 # emails the queue is retrying, delivered late, cancelled, or gave up on

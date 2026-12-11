@@ -14,18 +14,21 @@ import { isSelfNominatedLeader } from './leaderReference';
 import { computeCapacityRows, eventCapacityBuckets } from './eventCapacity';
 import { workExitChanges, workExitTransactions } from './workSacrament';
 import { buildTransferConfirmationMail, planTransferConfirmation } from './transferMail';
-import type { MailGuard } from './mailQueue';
-import { createMailQueue, type QueueOutcome } from './mailQueueRuntime';
+import { describeSendError, type MailGuard } from './mailQueue';
+import { createMailQueue, type PortalMail, type QueueOutcome } from './mailQueueRuntime';
+import { assertMailjetSuccess, buildMailjetPayload } from './mailjet';
 
 initializeApp();
 
+const mailjetApiKey = defineSecret('MAILJET_API_KEY');
+const mailjetSecretKey = defineSecret('MAILJET_SECRET_KEY');
 const mailRelayToken = defineSecret('MAIL_RELAY_TOKEN');
 // Endpoint on the santodaime.it hosting account (see scripts/portal-mail/).
 const MAIL_RELAY_URL = 'https://www.santodaime.it/portal-mail/relay.php';
 const leaderTokenSecret = defineSecret('LEADER_TOKEN_SECRET');
 
 /** Everything a mail-sending function needs declared on it. */
-const MAIL_SECRETS = [mailRelayToken];
+const MAIL_SECRETS = [mailjetApiKey, mailjetSecretKey, mailRelayToken];
 const appBaseUrl = defineString('APP_BASE_URL', { default: 'https://portal.santodaime.it' });
 
 // Always-on recipients of the "new ICEFLU registration pending" admin notice.
@@ -259,22 +262,14 @@ async function consumeMailAllowance(key: string, maxInWindow: number, windowMs: 
       return decision.allowed;
     });
   } catch (error) {
-    // Bookkeeping trouble must not silence real mail; the relay's own limiter
-    // is still behind this.
+    // Let delivery proceed when allowance bookkeeping fails. Both providers enforce limits.
     console.error(`Mail allowance check failed for ${key}`, error);
     return true;
   }
 }
 
-/**
- * Hands a message to the relay running on the santodaime.it hosting account,
- * which posts it to the local MTA. Talking SMTP straight from here does not
- * work: Serverplan rejects Google's egress at RCPT TO (`550 ... SPauthBL`) and
- * firewalls it outright from some regions. The relay shares the machine with
- * the mail server, so no cloud IP appears in the path and the message is
- * DKIM-signed as info@santodaime.it on the way out.
- */
-async function sendPortalMail(message: { to: string | string[]; subject: string; text: string }) {
+/** Hands a message to the PHP relay on the same host as the local MTA. */
+async function sendViaMailRelay(message: PortalMail) {
   const response = await fetch(MAIL_RELAY_URL, {
     method: 'POST',
     headers: {
@@ -293,6 +288,43 @@ async function sendPortalMail(message: { to: string | string[]; subject: string;
   }
 }
 
+/** Tries both providers before returning a failed attempt to the mail queue. */
+async function sendPortalMail(message: PortalMail) {
+  try {
+    const apiKey = mailjetApiKey.value();
+    const secretKey = mailjetSecretKey.value();
+    if (!apiKey || !secretKey) throw new Error('Mailjet credentials are missing');
+
+    const response = await fetch('https://api.mailjet.com/v3.1/send', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Basic ${Buffer.from(`${apiKey}:${secretKey}`).toString('base64')}`,
+      },
+      body: JSON.stringify(buildMailjetPayload(message)),
+      redirect: 'error',
+      // Leave time for the relay and a quick second attempt in the confirmation callable.
+      signal: AbortSignal.timeout(5_000),
+    });
+    const body: unknown = await response.json().catch(error => {
+      if (error instanceof SyntaxError) return null;
+      throw error;
+    });
+    assertMailjetSuccess(response.status, body);
+  } catch (error) {
+    const mailjetFailure = describeSendError(error);
+    console.warn(`MAIL_MAILJET_FAILED ${mailjetFailure}; trying the relay`);
+    try {
+      await sendViaMailRelay(message);
+    } catch (relayError) {
+      throw new Error(`${mailjetFailure}; relay: ${describeSendError(relayError)}`);
+    }
+    console.log('MAIL_SENT_VIA_RELAY');
+    return;
+  }
+  console.log('MAIL_SENT_VIA_MAILJET');
+}
+
 const mailQueue = createMailQueue({
   db: getFirestore(),
   send: sendPortalMail,
@@ -306,7 +338,7 @@ const mailQueue = createMailQueue({
 });
 const deliverOrQueue = mailQueue.deliverOrQueue;
 
-/** Retries queued emails the relay refused. Nothing due costs one small query. */
+/** Retries queued emails when neither route accepted them. Nothing due costs one small query. */
 export const retryQueuedMail = onSchedule(
   { schedule: 'every 5 minutes', secrets: MAIL_SECRETS, timeoutSeconds: 300 },
   async () => {
@@ -1370,7 +1402,7 @@ type ConfirmationMailStatus = 'sent' | 'queued' | 'already-verified';
  * when the person asks on the login page and when an administrator resends it from
  * /admin/users, so the two share one hourly allowance per account.
  *
- * 'queued' means the relay refused it twice on the spot; the queue keeps retrying.
+ * 'queued' means both immediate attempts failed and the queue keeps retrying.
  */
 async function mailConfirmationLink(uid: string, email: string): Promise<ConfirmationMailStatus> {
   if (!(await consumeMailAllowance(`verify:${uid}`, 6, HOUR_MS))) {
@@ -1401,7 +1433,7 @@ async function mailConfirmationLink(uid: string, email: string): Promise<Confirm
   }
 
   // One queued confirmation per account: a newer link replaces an older one still
-  // waiting for the relay. Retries stop as soon as the address is confirmed, which
+  // waiting to be sent. Retries stop as soon as the address is confirmed, which
   // usually happens through the Firebase email the login page sends as a fallback.
   let outcome: QueueOutcome;
   try {

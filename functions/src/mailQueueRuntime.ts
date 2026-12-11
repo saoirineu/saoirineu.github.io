@@ -1,5 +1,5 @@
 // The outbound mail queue against Firestore. Dependencies are injected so the claim,
-// retry, guard and expiry behaviour can be exercised on the emulator with a fake relay
+// retry, guard and expiry behaviour can be exercised on the emulator with fake delivery
 // (see mailQueueRuntime.emulator.ts); index.ts wires in the real ones.
 
 import { FieldValue, Timestamp, type DocumentReference, type Firestore } from 'firebase-admin/firestore';
@@ -21,7 +21,7 @@ export type QueueOutcome = 'sent' | 'queued' | 'cancelled' | 'failed' | 'skipped
 
 export type MailQueueDeps = {
   db: Firestore;
-  /** Hands one email to the relay; throws when the relay does not accept it. */
+  /** Hands one email to a provider. Throws if every route fails. */
   send: (mail: { to: string[]; subject: string; text: string }) => Promise<void>;
   /** Whether the account's address is confirmed; null when the account is gone. */
   isEmailVerified: (uid: string) => Promise<boolean | null>;
@@ -148,9 +148,9 @@ export function createMailQueue(deps: MailQueueDeps) {
   }
 
   /**
-   * The only way portal code sends mail: queue the email, then try it at once. When the
-   * relay refuses, retryDue keeps trying until the email is delivered, its guard says it
-   * no longer applies, or it expires.
+   * The only way portal code sends mail: queue the email, then try it at once. If delivery
+   * fails, retryDue keeps trying until a provider accepts it, its guard says it no longer
+   * applies, or it expires.
    *
    * `id` makes queueing idempotent: triggers pass one derived from the event, so a
    * redelivered event finds its email already queued instead of sending it twice.

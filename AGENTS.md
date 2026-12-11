@@ -26,7 +26,8 @@ Agents working here should optimize for small, verified changes and preserve use
 - `make firebase-rules` deploys both Firestore and Storage rules.
 - `make deploy-functions` builds and deploys Cloud Functions.
 - `make deploy-backend` deploys Firestore rules, Storage rules, and Cloud Functions.
-- `make mail-relay-secret` pushes the mail relay's shared secret (see Safety).
+- `make mailjet-secrets` pushes the Mailjet API key and secret to Secret Manager (see Safety).
+- `make mail-relay-secret` pushes the fallback relay's shared secret (see Safety).
 
 ## Conventions
 
@@ -46,7 +47,7 @@ Agents working here should optimize for small, verified changes and preserve use
 - The Sacramento area (`sacramentStocks`, `sacramentItems`, `sacramentTransactions`, `SacramentPage.tsx`, `pages/sacrament/`) is written by the `custodian` role only: unlike everywhere else, admin and superadmin do not include it. `canEditSacrament()` in `lib/systemRole.ts` mirrors `isCustodian()` in `firestore.rules`; keep them in step.
 - Donations to ICEFLU Brazil (`icefluDonations`, `DonationsPage.tsx`, `pages/donations/`, `lib/donations.ts`) share that access model through `providers/useChurchRecordAccess.ts`. Their receipts live in Storage under `churches/{churchId}/donations/{donationId}/`, and the Storage rules refuse overwrites so a reviewed donation's proof cannot be swapped. See [docs/iceflu-donations.md](docs/iceflu-donations.md).
 - Do not modify generated files unless they change as a result of a validated command.
-- Email does not go over SMTP. Cloud Functions POST to a PHP relay hosted on the santodaime.it cPanel (`scripts/portal-mail/`), because Serverplan blocks Google's egress IPs. Deploying functions does **not** update that endpoint — it is uploaded by hand through cPanel — and its shared secret is mirrored in two places that must change together. Send mail only through `deliverOrQueue()` (the mail queue, with retries and guards), never `sendPortalMail()` directly. Read [docs/email-delivery.md](docs/email-delivery.md) before touching either or anything under `scripts/portal-mail/`. `make test-mail-queue` runs the queue against the Firestore emulator.
+- Cloud Functions send email over HTTPS through Mailjet first. Keep the PHP relay installed on the santodaime.it cPanel (`scripts/portal-mail/`) as the fallback. Updates to the relay are uploaded by hand through cPanel, and its shared secret must match in Secret Manager and the hosting config. Send mail only through `deliverOrQueue()` (the mail queue, with retries and guards). Read [docs/email-delivery.md](docs/email-delivery.md) before touching mail delivery or anything under `scripts/portal-mail/`. `make test-mail-queue` runs the queue against the Firestore emulator.
 - Use route-level lazy loading and domain splits before accepting bundle growth.
 
 ## Key Paths
