@@ -51,6 +51,26 @@ A redeploy makes the functions pick up the new secret versions. If the previous
 credentials are still valid, retire them after confirming that the new versions
 send successfully. Keep key values out of logs and git.
 
+## Mailjet usage
+
+User administrators see a "Mailjet usage" panel in /admin/users with today's
+messages against the daily allowance and the last 30 days against the monthly
+one. `mailjetUsageCallable` reads Mailjet's daily counters
+(`GET /v3/REST/statcounters`, `CounterResolution=Day`) on each load, so messages
+sent outside the portal count too. The callable adds up each day's `Total`,
+which counts every message Mailjet accepted, whatever happened to it next.
+
+- Mailjet's API reports neither the plan nor the reset date. The allowance
+  (200 a day, 6,000 a month on the free plan) lives in
+  `functions/src/mailjetUsage.ts`. Change it there when the plan changes.
+- The days are UTC days, as in Mailjet's statistics. Mailjet counts its month
+  from the account's renewal date, so the panel shows the last 30 days, which
+  never count less than Mailjet's own month.
+- Any refusal from Mailjet sends that attempt to the relay, but a message that
+  Mailjet accepts and then holds is not retried elsewhere. Nobody has checked
+  yet whether Mailjet refuses or holds messages once the allowance is used up,
+  so act on the "Close to the limit" badge before it gets there.
+
 ## Why not SMTP
 
 Until 2026-08-03 the functions sent through Gmail. That day the SMTP secrets

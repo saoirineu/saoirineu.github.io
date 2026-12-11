@@ -17,6 +17,7 @@ import { buildTransferConfirmationMail, planTransferConfirmation } from './trans
 import { describeSendError, type MailGuard } from './mailQueue';
 import { createMailQueue, type PortalMail, type QueueOutcome } from './mailQueueRuntime';
 import { assertMailjetSuccess, buildMailjetPayload } from './mailjet';
+import { mailjetUsageQuery, summarizeMailjetUsage } from './mailjetUsage';
 
 initializeApp();
 
@@ -1375,6 +1376,30 @@ export const listUnverifiedSignupsCallable = onCall(async request => {
       confirmationEmail: confirmationEmailState(queued[index]?.data()),
     })),
   };
+});
+
+/**
+ * How much of the Mailjet allowance is used, for the /admin/users panel. Reads Mailjet's
+ * own daily counters on every call, so mail sent outside the portal counts too.
+ */
+export const mailjetUsageCallable = onCall({ secrets: [mailjetApiKey, mailjetSecretKey] }, async request => {
+  await assertCallerCanManageUsers(request.auth?.uid);
+
+  const now = Date.now();
+  try {
+    const response = await fetch(mailjetUsageQuery(now), {
+      headers: {
+        Authorization: `Basic ${Buffer.from(`${mailjetApiKey.value()}:${mailjetSecretKey.value()}`).toString('base64')}`,
+      },
+      redirect: 'error',
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (!response.ok) throw new Error(`Mailjet HTTP ${response.status}`);
+    return { ...summarizeMailjetUsage(await response.json(), now), fetchedAt: new Date(now).toISOString() };
+  } catch (error) {
+    console.warn(`MAILJET_USAGE_FAILED ${describeSendError(error)}`);
+    throw new HttpsError('unavailable', 'Mailjet statistics are unavailable right now.');
+  }
 });
 
 const isoFromTimestamp = (value: unknown) => (value instanceof Timestamp ? value.toDate().toISOString() : null);

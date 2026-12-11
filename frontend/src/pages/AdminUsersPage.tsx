@@ -29,6 +29,7 @@ import { useAuth } from '../providers/useAuth';
 import { ConfirmationEmailStatus } from './admin/ConfirmationEmailStatus';
 import { confirmationEmailsInFlight } from './admin/confirmationEmail';
 import { DeleteUserDialog } from './admin/DeleteUserDialog';
+import { MailjetUsagePanel } from './admin/MailjetUsagePanel';
 import { PrivilegesInfoButton, PrivilegesInfoModal } from './admin/PrivilegesInfoModal';
 import { UserProfileReviewModal } from './admin/UserProfileReviewModal';
 import { approvalStatusButtonClass, profileLabelsByLocale } from './admin/userReview';
@@ -681,6 +682,8 @@ export default function AdminUsersPage() {
           </div>
         </section>
       ) : null}
+
+      {canApproveUsers ? <MailjetUsagePanel locale={locale} /> : null}
 
       {canApproveUsers ? (
         <section className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/50 p-4 shadow-sm">
