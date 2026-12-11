@@ -172,6 +172,15 @@ export function churchLinkOptions(churches: ChurchInfo[]) {
     .sort((a, b) => a.name.localeCompare(b.name) || a.detail.localeCompare(b.detail));
 }
 
+/**
+ * The stocks the page lists: custodians and admins see every stock, a church manager only
+ * those linked to the church they manage.
+ */
+export function visibleStocks(stocks: SacramentStock[], access: { all: boolean; churchIds: readonly string[] }) {
+  if (access.all) return stocks;
+  return stocks.filter(stock => stock.churchIds?.some(id => access.churchIds.includes(id)));
+}
+
 /** Names for the linked ids, in the order they were ticked, falling back to the stored names. */
 export function linkedChurchNames(churchIds: string[], churches: ChurchInfo[], storedNames: string[] = []) {
   return churchIds.map((id, index) => churches.find(church => church.id === id)?.name ?? storedNames[index] ?? id);

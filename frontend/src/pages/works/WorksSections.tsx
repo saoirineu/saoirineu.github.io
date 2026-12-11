@@ -5,7 +5,6 @@ import type { IcefluQuotaRates } from '../../lib/icefluQuota';
 import type { UserProfile } from '../../lib/users';
 import type { Work, WorkReviewStatus } from '../../lib/works';
 import { OTHER_WORK_TYPE_ID, newWorkTypeId, type WorkType, type WorkTypeCatalog } from '../../lib/workTypes';
-import { ChurchChecklist } from '../../components/ChurchChecklist';
 import { DateInput } from '../../components/DateInput';
 import { formatIsoDatesInText } from '../../lib/dateFormat';
 import { useSiteLocale } from '../../providers/useSiteLocale';
@@ -677,15 +676,17 @@ function userLabel(user: Pick<UserProfile, 'displayName' | 'fullName' | 'email' 
   return name && user.email ? `${name} <${user.email}>` : name || user.email || user.uid;
 }
 
+// One church per account (requester, 2026-12-11). Grants saved earlier may list several;
+// they keep working until an admin saves them with a single church.
 export function ChurchManagersPanel({ copy, managers, users, churches, loading, saving, error, onSave }: ChurchManagersPanelProps) {
   const [editingUid, setEditingUid] = useState('');
-  const [selected, setSelected] = useState<string[]>([]);
+  const [selected, setSelected] = useState('');
   const churchName = (id: string) => churches.find(church => church.id === id)?.name ?? id;
   const current = managers.find(manager => manager.uid === editingUid);
 
   function startEditing(uid: string) {
     setEditingUid(uid);
-    setSelected(managers.find(manager => manager.uid === uid)?.churchIds ?? []);
+    setSelected(managers.find(manager => manager.uid === uid)?.churchIds[0] ?? '');
   }
 
   function save(uid: string, churchIds: string[]) {
@@ -699,7 +700,7 @@ export function ChurchManagersPanel({ copy, managers, users, churches, loading, 
       displayName: user?.fullName || user?.displayName || known?.displayName
     });
     setEditingUid('');
-    setSelected([]);
+    setSelected('');
   }
 
   return (
@@ -725,20 +726,35 @@ export function ChurchManagersPanel({ copy, managers, users, churches, loading, 
         </select>
         {editingUid ? (
           <>
-            <span className={labelCls()}>{copy.churches}</span>
-            <ChurchChecklist churches={churches} selected={selected} onChange={setSelected} />
+            <label className={labelCls()} htmlFor="manager-church">{copy.church}</label>
+            <select
+              id="manager-church"
+              className={inputCls('w-full')}
+              value={selected}
+              onChange={event => setSelected(event.target.value)}
+            >
+              <option value="">{copy.selectChurch}</option>
+              {churches.map(church => (
+                <option key={church.id} value={church.id}>
+                  {church.detail ? `${church.name} (${church.detail})` : church.name}
+                </option>
+              ))}
+            </select>
+            {current && current.churchIds.length > 1 ? (
+              <p className="text-xs text-amber-700">{copy.managerHasSeveralChurches}</p>
+            ) : null}
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                disabled={saving || (!current && selected.length === 0)}
-                onClick={() => save(editingUid, selected)}
+                disabled={saving || !selected}
+                onClick={() => save(editingUid, [selected])}
                 className="rounded-lg bg-[color:var(--brand-green)] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
               >
                 {saving ? copy.saving : current ? copy.saveManager : copy.addManager}
               </button>
               <button
                 type="button"
-                onClick={() => { setEditingUid(''); setSelected([]); }}
+                onClick={() => { setEditingUid(''); setSelected(''); }}
                 className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-600"
               >
                 {copy.cancel}

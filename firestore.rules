@@ -130,8 +130,9 @@ service cloud.firestore {
           && request.resource.data[field].size() <= maxSize);
     }
 
-    // Church managers act for the churches an admin linked to their account
-    // (churchManagers/{uid}) — the first step toward logging in as a church.
+    // Church managers act for the church an admin linked to their account
+    // (churchManagers/{uid}) — the first step toward logging in as a church. One church per
+    // account since 2026-12-11; a grant saved earlier may still list several, and keeps them.
     function managesChurch(churchId) {
       return isSignedIn()
         && churchId is string
@@ -142,10 +143,10 @@ service cloud.firestore {
     function hasValidChurchManagerPayload() {
       return request.resource.data.keys().hasOnly(['churchIds', 'churchNames', 'email', 'displayName', 'updatedAt', 'updatedBy'])
         && request.resource.data.churchIds is list
-        && request.resource.data.churchIds.size() > 0
-        && request.resource.data.churchIds.size() <= 30
+        && request.resource.data.churchIds.size() == 1
+        && request.resource.data.churchIds[0] is string
         && request.resource.data.churchNames is list
-        && request.resource.data.churchNames.size() <= 30
+        && request.resource.data.churchNames.size() <= 1
         && hasValidOptionalString('email', 320)
         && hasValidOptionalString('displayName', 200)
         && request.resource.data.updatedBy == request.auth.uid
@@ -612,8 +613,8 @@ service cloud.firestore {
         || (managesChurch(resource.data.churchId) && resource.data.get('reviewStatus', '') == 'pre-approved');
     }
 
-    // Links accounts to the churches they manage. Granting it lets an account file
-    // works for that church and book Daime from its stocks, so only admins write it.
+    // Links an account to the church it manages. Granting it lets an account file works and
+    // donations for that church and book Daime from its stocks, so only admins write it.
     match /churchManagers/{uid} {
       allow read: if isAdmin() || (isSignedIn() && request.auth.uid == uid);
       allow create, update: if isAdmin() && hasValidChurchManagerPayload();

@@ -771,6 +771,25 @@ describe('guard — work records are church-scoped', () => {
     await assertSucceeds(setDoc(doc(as(ADMIN), 'churchManagers', BOB.uid), grant(ADMIN)));
   });
 
+  it('[guard] a grant names exactly one church', async () => {
+    const grant = (churchIds: string[]) => ({
+      churchIds,
+      churchNames: churchIds.map(id => `Chiesa ${id}`),
+      updatedBy: ADMIN.uid,
+      updatedAt: serverTimestamp()
+    });
+    await assertSucceeds(setDoc(doc(as(ADMIN), 'churchManagers', BOB.uid), grant(['church-2'])));
+    await assertFails(setDoc(doc(as(ADMIN), 'churchManagers', BOB.uid), grant(['church-2', 'church-1'])));
+    await assertFails(setDoc(doc(as(ADMIN), 'churchManagers', BOB.uid), grant([])));
+  });
+
+  it('[guard] a grant saved with several churches still covers each of them', async () => {
+    await testEnv.withSecurityRulesDisabled(async context => {
+      await setDoc(doc(context.firestore(), 'churchManagers', MANAGER.uid), { churchIds: ['church-1', 'church-2'], churchNames: ['Stella Azzurra', 'Barcelona'] });
+    });
+    await assertSucceeds(getDocs(query(collection(as(MANAGER), 'trabalhos'), where('churchId', '==', 'church-2'))));
+  });
+
   it('[guard] a manager can read their own grant, not someone else\'s', async () => {
     await assertSucceeds(getDoc(doc(as(MANAGER), 'churchManagers', MANAGER.uid)));
     await assertSucceeds(getDoc(doc(as(BOB), 'churchManagers', BOB.uid)));

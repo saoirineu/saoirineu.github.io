@@ -84,12 +84,11 @@ function App() {
               <Route path="/people" element={<PeoplePage />} />
               <Route path="/hymnals" element={<HymnsPage />} />
             </Route>
-            {/* Church managers and admins; both pages explain the gate to anyone else. */}
+            {/* Church managers and admins (custodians too for /sacrament); each page explains
+                the gate to anyone else. */}
             <Route path="/works" element={<WorksPage />} />
             <Route path="/donations" element={<DonationsPage />} />
-            <Route element={<RoleGate requiredRole="custodian" />}>
-              <Route path="/sacrament" element={<SacramentPage />} />
-            </Route>
+            <Route path="/sacrament" element={<SacramentPage />} />
             <Route element={<RoleGate requiredRole="admin" />}>
               <Route path="/admin/members" element={<MembersPage />} />
               <Route path="/churches" element={<ChurchesPage />} />

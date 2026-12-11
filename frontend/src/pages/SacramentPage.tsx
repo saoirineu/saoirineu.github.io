@@ -2,13 +2,14 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { createStock, fetchStocks, type SacramentStock } from '../lib/sacrament';
-import { canEditSacrament } from '../lib/systemRole';
+import { canEditSacrament, hasRequiredRole } from '../lib/systemRole';
 import { fetchChurches, type ChurchInfo } from '../lib/works';
 import { useAuth } from '../providers/useAuth';
+import { useChurchManager } from '../providers/useChurchManager';
 import { useSystemRole } from '../providers/useSystemRole';
 import { useSiteLocale } from '../providers/useSiteLocale';
 import { churchFormCopyByLocale, copyByLocale, requiredChurchNameByLocale } from './sacrament/copy';
-import { initialStockForm, inputCls, labelCls, linkedChurchNames, type StockFormState } from './sacrament/form';
+import { initialStockForm, inputCls, labelCls, linkedChurchNames, visibleStocks, type StockFormState } from './sacrament/form';
 import { LinkedChurchesField } from './sacrament/LinkedChurchesField';
 import { AddChurchModal, StockCard, type AddChurchModalState } from './sacrament/SacramentSections';
 
@@ -17,19 +18,23 @@ export default function SacramentPage() {
   const copy = copyByLocale[locale];
   const qc = useQueryClient();
   const { user } = useAuth();
-  const { role } = useSystemRole();
+  const { role, loading: roleLoading } = useSystemRole();
+  const { churchIds: managedChurchIds, loading: managerLoading } = useChurchManager();
   const uid = user?.uid ?? '';
-  // Admins can look; only custodians write here (see canEditSacrament).
+  // Custodians and admins see every stock, a church manager those linked to their church;
+  // only custodians write here (see canEditSacrament).
+  const seesAllStocks = hasRequiredRole(role, 'custodian');
+  const canView = seesAllStocks || managedChurchIds.length > 0;
   const canEdit = canEditSacrament(role);
 
   const [showStockForm, setShowStockForm] = useState(false);
   const [stockForm, setStockForm] = useState<StockFormState>(initialStockForm);
   const [addChurchModal, setAddChurchModal] = useState<AddChurchModalState | null>(null);
 
-  const stocksQuery = useQuery({ queryKey: ['sacramentStocks'], queryFn: fetchStocks });
-  const churchesQuery = useQuery({ queryKey: ['churches'], queryFn: fetchChurches });
+  const stocksQuery = useQuery({ queryKey: ['sacramentStocks'], queryFn: fetchStocks, enabled: canView });
+  const churchesQuery = useQuery({ queryKey: ['churches'], queryFn: fetchChurches, enabled: canView });
 
-  const stocks: SacramentStock[] = stocksQuery.data ?? [];
+  const stocks: SacramentStock[] = visibleStocks(stocksQuery.data ?? [], { all: seesAllStocks, churchIds: managedChurchIds });
   const churches: ChurchInfo[] = churchesQuery.data ?? [];
   const churchFormCopy = churchFormCopyByLocale[locale];
   const requiredChurchName = requiredChurchNameByLocale[locale];
@@ -55,13 +60,25 @@ export default function SacramentPage() {
     },
   });
 
+  if (roleLoading || managerLoading) {
+    return <p className="text-sm text-slate-400">{copy.loading}</p>;
+  }
+
+  if (!canView) {
+    return (
+      <div className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-900 shadow-sm">
+        {copy.noPermission}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
       {/* page header */}
       <div className="flex items-start justify-between">
         <div>
           <h1 className="text-xl font-semibold text-slate-900">{copy.title}</h1>
-          <p className="text-sm text-slate-600">{copy.intro}</p>
+          <p className="text-sm text-slate-600">{seesAllStocks ? copy.intro : copy.managerIntro}</p>
         </div>
         {canEdit && (
           <button
@@ -146,7 +163,7 @@ export default function SacramentPage() {
         <p className="text-sm text-slate-400">{copy.loading}</p>
       ) : stocks.length === 0 ? (
         <div className="rounded-lg border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">
-          {copy.noStocks}
+          {seesAllStocks ? copy.noStocks : copy.noLinkedStocks}
         </div>
       ) : (
         <div className="space-y-4">

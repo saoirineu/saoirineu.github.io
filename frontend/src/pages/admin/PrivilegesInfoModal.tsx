@@ -32,7 +32,7 @@ const copyByLocale: Record<SiteLocale, Copy> = {
     opens: 'Abre',
     can: 'Pode',
     cannot: 'Não pode',
-    churchManagerNote: 'Gestor de igreja não é um privilégio: os admins o atribuem em Trabalhos → Gestores das igrejas, e ele permite registrar os trabalhos daquela igreja.',
+    churchManagerNote: 'Gestor de igreja não é um privilégio: os admins o atribuem em Trabalhos → Gestores das igrejas. Vincula a conta a uma única igreja, da qual ela registra os trabalhos e as doações e consulta, somente para leitura, os estoques do Sacramento.',
     close: 'Fechar',
     roles: {
       useradmin: {
@@ -105,7 +105,7 @@ const copyByLocale: Record<SiteLocale, Copy> = {
     opens: 'Opens',
     can: 'Can',
     cannot: 'Cannot',
-    churchManagerNote: 'Church manager is not a privilege: admins assign it in Works → Church managers, and it lets an account record the works of that church.',
+    churchManagerNote: 'Church manager is not a privilege: admins assign it in Works → Church managers. It links an account to a single church, whose works and donations it records and whose Sacrament stocks it can consult, read-only.',
     close: 'Close',
     roles: {
       useradmin: {
@@ -178,7 +178,7 @@ const copyByLocale: Record<SiteLocale, Copy> = {
     opens: 'Abre',
     can: 'Puede',
     cannot: 'No puede',
-    churchManagerNote: 'Gestor de iglesia no es un privilegio: los admins lo asignan en Trabajos → Gestores de las iglesias, y permite registrar los trabajos de esa iglesia.',
+    churchManagerNote: 'Gestor de iglesia no es un privilegio: los admins lo asignan en Trabajos → Gestores de las iglesias. Vincula la cuenta a una sola iglesia, cuyos trabajos y donaciones registra y cuyos stocks del Sacramento puede consultar, solo para lectura.',
     close: 'Cerrar',
     roles: {
       useradmin: {
@@ -251,7 +251,7 @@ const copyByLocale: Record<SiteLocale, Copy> = {
     opens: 'Apre',
     can: 'Può',
     cannot: 'Non può',
-    churchManagerNote: 'Gestore di chiesa non è un privilegio: lo assegnano gli admin in Lavori → Gestori delle chiese, e consente di registrare i lavori di quella chiesa.',
+    churchManagerNote: 'Gestore di chiesa non è un privilegio: lo assegnano gli admin in Lavori → Gestori delle chiese. Collega l\'account a una sola chiesa, di cui registra i lavori e le donazioni e consulta in sola lettura le scorte del Sacramento.',
     close: 'Chiudi',
     roles: {
       useradmin: {

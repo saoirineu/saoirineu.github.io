@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { SacramentItem, SacramentTransaction } from '../../lib/sacrament';
+import type { SacramentItem, SacramentStock, SacramentTransaction } from '../../lib/sacrament';
 import type { ChurchInfo } from '../../lib/works';
 import {
   buildBalanceByItem,
@@ -13,6 +13,7 @@ import {
   getStockSummary,
   itemToItemForm,
   toDateInputValue,
+  visibleStocks,
   type BatchSort,
   type ItemFormState,
 } from './form';
@@ -160,5 +161,26 @@ describe('compareBatchItems', () => {
     const a2 = makeItem({ id: 'a', degree: '2' });
     const a3 = makeItem({ id: 'z', degree: '2' });
     expect(compareBatchItems(a2, a3, sort, balances)).toBeLessThan(0);
+  });
+});
+
+describe('visibleStocks', () => {
+  const stocks: SacramentStock[] = [
+    { id: 'roma', name: 'Roma', churchIds: ['church-1'] },
+    { id: 'italia', name: 'Italia', churchIds: ['church-2', 'church-1'] },
+    { id: 'barcelona', name: 'Barcelona', churchIds: ['church-3'] },
+    { id: 'unlinked', name: 'Senza chiesa' },
+  ];
+
+  it('lists every stock for custodians and admins', () => {
+    expect(visibleStocks(stocks, { all: true, churchIds: [] })).toEqual(stocks);
+  });
+
+  it('lists a manager only the stocks linked to their church', () => {
+    expect(visibleStocks(stocks, { all: false, churchIds: ['church-1'] }).map(stock => stock.id)).toEqual(['roma', 'italia']);
+  });
+
+  it('lists nothing to an account that manages no church', () => {
+    expect(visibleStocks(stocks, { all: false, churchIds: [] })).toEqual([]);
   });
 });

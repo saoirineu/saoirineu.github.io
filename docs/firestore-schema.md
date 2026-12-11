@@ -134,9 +134,10 @@ comportamento e limitacoes: [iceflu-donations.md](iceflu-donations.md).
 - createdBy, createdAt, updatedBy, updatedAt
 
 ### churchManagers/{uid}
-Vincula uma conta as igrejas em nome das quais ela registra trabalhos (primeiro passo do
+Vincula uma conta a igreja em nome da qual ela registra trabalhos e doacoes (primeiro passo do
 "login como igreja", item 1.1 de 2026-09-10). Escrita so por admins.
-- churchIds: string[] (1..30), churchNames: string[]
+- churchIds: string[] (exatamente 1 desde 2026-12-11; vinculos gravados antes podem ter varias
+  igrejas e continuam valendo para todas ate o proximo salvamento), churchNames: string[] (0..1)
 - email?, displayName? (denormalizados para o painel admin)
 - updatedBy, updatedAt
 
@@ -158,6 +159,8 @@ Listas de opcoes editaveis por admins; leitura para usuarios verificados.
 Controle de estoque do Sacramento. Qualquer conta logada le; so quem tem o papel `custodian` escreve
 (cria, edita e exclui tudo, inclusive movimentos de outras pessoas). `admin`/`superadmin` sem `custodian`
 veem a pagina mas nao alteram nada: o ICEFLU Italia reserva o registro aos seus custodians (2026-12-02).
+Os gestores das igrejas (`churchManagers`) veem na pagina so os estoques vinculados a sua igreja, sem
+alterar nada (2026-12-11); o filtro e da pagina, as regras de leitura continuam abertas a qualquer conta logada.
 Fonte de verdade dos campos: `frontend/src/lib/sacrament.ts`.
 - `sacramentStocks/{id}`: name, location?, notes?, churchIds?, churchNames?, createdAt, updatedAt — locais/depositos
   de estoque. `churchIds` lista as igrejas que o estoque atende (pode ser mais de uma): os gestores delas usam

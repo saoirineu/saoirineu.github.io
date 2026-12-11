@@ -1,9 +1,10 @@
 # Work records ("lavori fatti")
 
-Status (2026-12-02): item 2 of the [2026-09-10 meeting](reunioes/2026-09-10) was deployed on
+Status (2026-12-11): item 2 of the [2026-09-10 meeting](reunioes/2026-09-10) was deployed on
 2026-09-16, the contributions and calendar changes from the
 [2026-10-20 meeting](reunioes/2026-10-20) on 2026-11-08, and the revised quota of the
-December 2026 notes (below) replaces the venue cost and net contributions. Item 3 (donations) is documented in [iceflu-donations.md](iceflu-donations.md); the
+December 2026 notes (below) replaces the venue cost and net contributions. Since 2026-12-11 a
+manager acts for a single church and consults its stocks on the Sacramento page. Item 3 (donations) is documented in [iceflu-donations.md](iceflu-donations.md); the
 remaining items are listed under [Not implemented](#not-implemented).
 
 Churches record the spiritual works they have already held: date, work type, participants,
@@ -82,9 +83,10 @@ amount was based on.
 
 Taken with the requester on 2026-09-16:
 
-1. **Who records: church managers.** An admin links an account to one or more churches
-   (`churchManagers/{uid}`). That account records works for those churches only. This is the
+1. **Who records: church managers.** An admin links an account to a church
+   (`churchManagers/{uid}`). That account records works for that church only. This is the
    first step towards item 1.1 (logging in on behalf of a church), not a replacement for it.
+   Until 2026-12-11 an account could manage several churches; see decision 13.
 2. **Daime comes from the church's own stock and is deducted.** A stock can be linked to a
    church, and one stock can serve several churches (`sacramentStocks.churchIds`). Saving a
    work books an exit movement in the ledger.
@@ -120,6 +122,24 @@ For the December 2026 notes (requester, 2026-12-02):
     next save stores that reading, the only rate change the rules allow (`upgradedWorkQuota`);
     a review alone leaves the old shape in place.
 
+From the requester's note on church managers' access (2026-12-11):
+
+> Associamo a ogni account gestore una sola chiesa. Il gestore può consultare e registrare i
+> lavori della propria chiesa e accedere alle relative donazioni. Nella schermata dei lavori vede
+> il registro, mentre le impostazioni di gestori, tipi di lavoro e quote restano riservate agli
+> amministratori. Nell'area Sacramento, il gestore può consultare le scorte collegate alla sua
+> chiesa in sola lettura.
+
+13. **One church per manager account.** The rules accept a grant only with exactly one church,
+    and *Gestori delle chiese* offers a single church menu. Grants saved earlier with several
+    churches were not migrated: they keep covering all of them (the rules' `managesChurch` still
+    reads the whole list) until an admin opens one, and the panel says that saving keeps only the
+    church chosen.
+14. **Managers consult their church's stocks on the Sacramento page, read-only.** The page,
+    previously custodian/admin-only, lists a manager only the stocks whose `churchIds` include
+    their church, without any edit control. Works and donations already behaved as the note asks;
+    only the copy changed.
+
 ## How it works
 
 ### Collections
@@ -127,7 +147,7 @@ For the December 2026 notes (requester, 2026-12-02):
 | Collection | Written by | Purpose |
 | --- | --- | --- |
 | `trabalhos/{id}` | managers of the record's church, admins | the work records |
-| `churchManagers/{uid}` | admins | which churches an account acts for |
+| `churchManagers/{uid}` | admins | the church an account acts for |
 | `catalogs/workTypes` | admins | the work-type menu |
 | `catalogs/icefluQuota` | admins | the ICEFLU Brazil rates, the same for every church |
 | `sacramentStocks/{id}.churchIds` | custodians | the churches a stock serves |
@@ -150,6 +170,7 @@ prototype page was replaced.
 | Assign church managers | no | yes | no |
 | Edit the work-type menu | no | yes | no |
 | Set the ICEFLU Brazil rates | no | yes | no |
+| See stocks on the Sacramento page | their church's, read-only | all, read-only unless custodian | custodians: all |
 | Link a stock to churches | no | only with the custodian role | custodians |
 | Write Daime ledger movements | never directly | only with the custodian role | custodians |
 
@@ -203,11 +224,14 @@ buttons, since the next save of the record would overwrite any change made there
 - **Records list**: filters by church, year and review status; a totals row (works,
   participants, ICEFLU members, litres/kg, contributions, ICEFLU quota) over the filtered
   records. Each record shows its calendar and what its quota was based on.
-- **Admin tabs**: *Gestori delle chiese* (pick an account, tick churches), *Tipi di lavoro*
+- **Admin tabs**: *Gestori delle chiese* (pick an account and its church), *Tipi di lavoro*
   (rename, regroup, reorder, deactivate, add; "Altro" is built in and always last) and
   *Quote ICEFLU Brasile* (the percentage, the minimum per member and per visitor).
 - **Sacrament page**: *Chiese collegate* checklist when creating or editing a stock (custodians),
-  showing city/country so churches registered under the same name can be told apart.
+  showing city/country so churches registered under the same name can be told apart. Managers
+  reach the page from the nav bar and see only their church's stocks, with batches and movements
+  but no buttons to change them; a manager whose church has no linked stock is told to ask the
+  custodians.
 - UI copy is in pt/en/es/it ([copy.ts](../frontend/src/pages/works/copy.ts)). Work-type names
   are single-language (Portuguese proper names).
 
@@ -275,8 +299,9 @@ the new rules refuse. Nothing needs migrating: no work had been recorded in prod
   one. But a custodian can still edit a used batch's details, and a record whose movement went
   missing (see above) does not block deleting its batch.
 - **Stock data is visible to all signed-in members.** Stocks, batches and movements were
-  already readable by any verified account; a manager sees every stock, not just their
-  church's (the form only offers the church's).
+  already readable by any verified account. The Sacramento page shows a manager only their
+  church's stocks and the work form only offers those, but that is a filter in the page, not in
+  the rules: a direct API read still returns every stock.
 
 ### Review and audit
 
@@ -299,7 +324,8 @@ the new rules refuse. Nothing needs migrating: no work had been recorded in prod
   email but not an approved ICEFLU membership.
 - **Only admins/superadmins assign managers**, from a plain dropdown of every account (no
   search). Removing a manager does not touch the records they created.
-- **At most 30 churches per manager** (rules limit).
+- **One church per manager** since 2026-12-11 (decision 13). An account that acts for two
+  churches needs a second account. Grants saved before then may still list several churches.
 
 ### Legacy and side effects
 

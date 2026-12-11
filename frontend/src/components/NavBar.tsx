@@ -166,7 +166,8 @@ export function NavBar() {
     [link('/', 'home'), link('/profile', 'profile')],
     [
       ...(managedChurchIds.length || isAdmin ? [link('/works', 'works'), link('/donations', 'donations')] : []),
-      ...(hasRequiredRole(role, 'custodian') ? [link('/sacrament', 'sacrament')] : [])
+      // Managers see their church's stocks there, read-only.
+      ...(hasRequiredRole(role, 'custodian') || managedChurchIds.length ? [link('/sacrament', 'sacrament')] : [])
     ],
     [
       ...(hasRequiredRole(role, 'eventadmin') ? [link('/admin/events', 'events')] : []),
