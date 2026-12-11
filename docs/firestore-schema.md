@@ -18,6 +18,8 @@
 Todo email do portal passa por aqui (`deliverOrQueue()` em `functions/src/mailQueueRuntime.ts`);
 detalhes em [email-delivery.md](email-delivery.md#the-mail-queue). Nenhum cliente le ou escreve.
 - kind, to: string[], subject, text
+- to: depois de uma entrega parcial, guarda so os destinatarios que ainda faltam
+- deliveries: `{ to, via: 'mailjet' | 'relay', at }[]` — por qual rota cada destinatario recebeu (desde 2026-12-11; ver [email-delivery.md](email-delivery.md#which-route-each-recipient-gets))
 - guard: condicao reavaliada antes de cada tentativa (`docField` path/field/oneOf, ou `emailUnverified` uid)
 - status: `pending` | `sent` | `cancelled` | `failed`; closedReason?
 - attempts, nextAttemptAt (so enquanto `pending`), expiresAt, lastError?, lastErrorAt?, sentAt?

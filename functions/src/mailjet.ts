@@ -1,6 +1,13 @@
 import type { PortalMail } from './mailQueueRuntime';
 
-export function buildMailjetPayload({ to, subject, text }: PortalMail) {
+/** Mailjet refuses a CustomID longer than this (checked in sandbox mode, 2026-12-11). */
+export const MAILJET_CUSTOM_ID_MAX = 64;
+
+/**
+ * `customId` is the mail queue document id. Mailjet echoes it in its bounce, block and
+ * spam reports, which is how those reports find the email they are about.
+ */
+export function buildMailjetPayload({ to, subject, text }: PortalMail, customId?: string) {
   const recipients = Array.isArray(to) ? to : [to];
   // Match the PHP relay: remove surrounding whitespace and duplicate addresses.
   const uniqueRecipients = new Set(recipients.map(email => email.trim()));
@@ -13,6 +20,7 @@ export function buildMailjetPayload({ to, subject, text }: PortalMail) {
       TextPart: text,
       TrackOpens: 'disabled',
       TrackClicks: 'disabled',
+      ...(customId && customId.length <= MAILJET_CUSTOM_ID_MAX ? { CustomID: customId } : {}),
     }],
   };
 }

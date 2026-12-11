@@ -12,6 +12,7 @@ import { deleteApp, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 
 import { createMailQueue } from './mailQueueRuntime';
+import { PartialDeliveryError, type Delivery } from './mailRouting';
 
 if (!process.env.FIRESTORE_EMULATOR_HOST) {
   throw new Error('Refusing to run against a real project: FIRESTORE_EMULATOR_HOST is not set.');
@@ -218,4 +219,60 @@ test('two concurrent attempts on the same due email send it once', async () => {
   const outcomes = await Promise.all([queue.attempt(ref), queue.attempt(ref), queue.retryDue()]);
   assert.equal(sent.length, 1, JSON.stringify(outcomes));
   assert.equal((await queued('race')).status, 'sent');
+});
+
+test('a sent email records which route reached each recipient', async () => {
+  const routed = createMailQueue({
+    db, now: () => clock, sleep: async () => undefined, log: quiet,
+    isEmailVerified: async () => false,
+    send: async message => message.to.map((to): Delivery => ({ to, via: to.endsWith('@santodaime.it') ? 'relay' : 'mailjet' })),
+  });
+  const outcome = await routed.deliverOrQueue(
+    { to: ['info@santodaime.it', 'a@gmail.com'], subject: 'New registration', text: 'body' },
+    { kind: 'approval-pending', id: 'routed' }
+  );
+  assert.equal(outcome, 'sent');
+  const doc = await queued('routed');
+  assert.deepEqual(doc.deliveries.map((delivery: Delivery) => [delivery.to, delivery.via]), [['info@santodaime.it', 'relay'], ['a@gmail.com', 'mailjet']]);
+  assert.equal(doc.deliveries[0].at.toMillis(), clock);
+});
+
+test('after a partial delivery, only the recipients still waiting are retried', async () => {
+  const attemptsSeen: { id: string; to: string[] }[] = [];
+  let localServerDown = true;
+  const partly = createMailQueue({
+    db, now: () => clock, sleep: async () => undefined, log: quiet,
+    isEmailVerified: async () => false,
+    send: async message => {
+      attemptsSeen.push({ id: message.id, to: message.to });
+      const external = message.to.filter(to => !to.endsWith('@santodaime.it'));
+      const local = message.to.filter(to => to.endsWith('@santodaime.it'));
+      const delivered: Delivery[] = external.map(to => ({ to, via: 'mailjet' }));
+      if (local.length && localServerDown) {
+        if (delivered.length) throw new PartialDeliveryError(delivered, 'relay: HTTP 403; mailjet: timeout');
+        throw new Error('relay: HTTP 403; mailjet: timeout');
+      }
+      return [...delivered, ...local.map((to): Delivery => ({ to, via: 'relay' }))];
+    },
+  });
+
+  const outcome = await partly.deliverOrQueue(
+    { to: ['info@santodaime.it', 'a@gmail.com'], subject: 'New registration', text: 'body' },
+    { kind: 'approval-pending', id: 'partial' }
+  );
+  assert.equal(outcome, 'queued');
+  let doc = await queued('partial');
+  assert.equal(doc.status, 'pending');
+  assert.deepEqual(doc.to, ['info@santodaime.it']);
+  assert.deepEqual(doc.deliveries.map((delivery: Delivery) => delivery.to), ['a@gmail.com']);
+  assert.match(doc.lastError, /^delivered to 1 recipient\(s\); the others failed: relay: HTTP 403/);
+
+  localServerDown = false;
+  clock += 5 * MINUTE;
+  await partly.retryDue();
+  doc = await queued('partial');
+  assert.equal(doc.status, 'sent');
+  assert.deepEqual(attemptsSeen.map(entry => entry.to), [['info@santodaime.it', 'a@gmail.com'], ['info@santodaime.it']]);
+  assert.deepEqual(attemptsSeen.map(entry => entry.id), ['partial', 'partial']);
+  assert.deepEqual(doc.deliveries.map((delivery: Delivery) => [delivery.to, delivery.via]), [['a@gmail.com', 'mailjet'], ['info@santodaime.it', 'relay']]);
 });

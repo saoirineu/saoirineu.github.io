@@ -21,6 +21,14 @@ test('builds one untracked plain-text message with all recipients in To', () => 
   });
 });
 
+test('tags the message with the queue id, when Mailjet accepts its length', () => {
+  const mail = { to: 'one@example.com', subject: 'Subject', text: 'Body' };
+  assert.equal(buildMailjetPayload(mail, 'registration-approved-30db9fcb-8f1b-499b-8034-8a7145772482').Messages[0].CustomID,
+    'registration-approved-30db9fcb-8f1b-499b-8034-8a7145772482');
+  assert.equal('CustomID' in buildMailjetPayload(mail).Messages[0], false);
+  assert.equal('CustomID' in buildMailjetPayload(mail, 'x'.repeat(65)).Messages[0], false);
+});
+
 test('accepts a single recipient address', () => {
   const payload = buildMailjetPayload({ to: 'one@example.com', subject: 'Subject', text: 'Body' });
   assert.deepEqual(payload.Messages[0].To, [{ Email: 'one@example.com' }]);

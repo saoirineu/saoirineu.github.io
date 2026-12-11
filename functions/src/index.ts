@@ -18,6 +18,8 @@ import { describeSendError, type MailGuard } from './mailQueue';
 import { createMailQueue, type PortalMail, type QueueOutcome } from './mailQueueRuntime';
 import { assertMailjetSuccess, buildMailjetPayload } from './mailjet';
 import { mailjetUsageQuery, summarizeMailjetUsage } from './mailjetUsage';
+import { withDeliveryFooter } from './mailFooter';
+import { PartialDeliveryError, routeGroups, type Delivery, type MailRoute } from './mailRouting';
 
 initializeApp();
 
@@ -289,41 +291,77 @@ async function sendViaMailRelay(message: PortalMail) {
   }
 }
 
-/** Tries both providers before returning a failed attempt to the mail queue. */
-async function sendPortalMail(message: PortalMail) {
-  try {
-    const apiKey = mailjetApiKey.value();
-    const secretKey = mailjetSecretKey.value();
-    if (!apiKey || !secretKey) throw new Error('Mailjet credentials are missing');
+/** Hands a message to Mailjet's Send API; throws unless Mailjet accepts it. */
+async function sendViaMailjet(message: PortalMail, customId?: string) {
+  const apiKey = mailjetApiKey.value();
+  const secretKey = mailjetSecretKey.value();
+  if (!apiKey || !secretKey) throw new Error('Mailjet credentials are missing');
 
-    const response = await fetch('https://api.mailjet.com/v3.1/send', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Basic ${Buffer.from(`${apiKey}:${secretKey}`).toString('base64')}`,
-      },
-      body: JSON.stringify(buildMailjetPayload(message)),
-      redirect: 'error',
-      // Leave time for the relay and a quick second attempt in the confirmation callable.
-      signal: AbortSignal.timeout(5_000),
-    });
-    const body: unknown = await response.json().catch(error => {
-      if (error instanceof SyntaxError) return null;
-      throw error;
-    });
-    assertMailjetSuccess(response.status, body);
+  const response = await fetch('https://api.mailjet.com/v3.1/send', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Basic ${Buffer.from(`${apiKey}:${secretKey}`).toString('base64')}`,
+    },
+    body: JSON.stringify(buildMailjetPayload(message, customId)),
+    redirect: 'error',
+    // Leave time for the other route and a quick second attempt in the confirmation callable.
+    signal: AbortSignal.timeout(5_000),
+  });
+  const body: unknown = await response.json().catch(error => {
+    if (error instanceof SyntaxError) return null;
+    throw error;
+  });
+  assertMailjetSuccess(response.status, body);
+}
+
+const MAIL_ROUTES: Record<MailRoute, (message: PortalMail, customId?: string) => Promise<void>> = {
+  mailjet: sendViaMailjet,
+  relay: message => sendViaMailRelay(message),
+};
+
+/** Tries a group's two routes in order and returns the one that accepted the email. */
+async function sendGroup(message: PortalMail, [first, second]: [MailRoute, MailRoute], customId?: string): Promise<MailRoute> {
+  try {
+    await MAIL_ROUTES[first](message, customId);
+    return first;
   } catch (error) {
-    const mailjetFailure = describeSendError(error);
-    console.warn(`MAIL_MAILJET_FAILED ${mailjetFailure}; trying the relay`);
+    const firstFailure = describeSendError(error);
+    console.warn(`MAIL_${first.toUpperCase()}_FAILED ${firstFailure}; trying the ${second}`);
     try {
-      await sendViaMailRelay(message);
-    } catch (relayError) {
-      throw new Error(`${mailjetFailure}; relay: ${describeSendError(relayError)}`);
+      await MAIL_ROUTES[second](message, customId);
+    } catch (secondError) {
+      throw new Error(`${first}: ${firstFailure}; ${second}: ${describeSendError(secondError)}`);
     }
-    console.log('MAIL_SENT_VIA_RELAY');
-    return;
+    return second;
   }
-  console.log('MAIL_SENT_VIA_MAILJET');
+}
+
+/**
+ * Sends one queued email. santodaime.it mailboxes get the relay first and everyone else
+ * gets Mailjet first (see routeGroups); each group falls back to the other route. Reports
+ * who got it by which route; when only some recipients got it, throws a
+ * PartialDeliveryError so the queue retries the others alone.
+ */
+async function sendPortalMail(mail: { id?: string; to: string[]; subject: string; text: string }): Promise<Delivery[]> {
+  const text = withDeliveryFooter(mail.text);
+  const delivered: Delivery[] = [];
+  const failures: string[] = [];
+  for (const group of routeGroups(mail.to)) {
+    try {
+      const via = await sendGroup({ to: group.recipients, subject: mail.subject, text }, group.order, mail.id);
+      console.log(`MAIL_SENT_VIA_${via.toUpperCase()}${mail.id ? ` ${mail.id}` : ''}`);
+      delivered.push(...group.recipients.map(to => ({ to, via })));
+    } catch (error) {
+      failures.push(describeSendError(error));
+    }
+  }
+  if (failures.length) {
+    const reason = failures.join(' | ');
+    if (delivered.length) throw new PartialDeliveryError(delivered, reason);
+    throw new Error(reason);
+  }
+  return delivered;
 }
 
 const mailQueue = createMailQueue({

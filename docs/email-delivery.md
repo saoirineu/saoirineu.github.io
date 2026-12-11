@@ -2,9 +2,38 @@
 
 Every portal email — signup confirmation, ICEFLU approval and needs-revision
 notices, admin notices, leader review requests, payment verification — goes
-through the same Cloud Functions queue. Each attempt tries the **Mailjet Send
-API v3.1** over HTTPS first. If Mailjet fails, the attempt tries the **PHP relay
-on the santodaime.it cPanel account**, which stays installed as the fallback.
+through the same Cloud Functions queue. Each attempt uses two routes: the
+**Mailjet Send API v3.1** over HTTPS, and the **PHP relay on the santodaime.it
+cPanel account**. If one route fails, the attempt tries the other.
+
+## Which route each recipient gets
+
+`routeGroups()` in `functions/src/mailRouting.ts` splits an email's recipients
+in two:
+
+- **santodaime.it addresses** (info@, stellazzurra@, portal@ …) go to the relay
+  first and to Mailjet if the relay fails. Those mailboxes are on the same
+  Serverplan server as the relay, so local delivery is immediate. That server's
+  inbound filter kept a Mailjet test to portal@ deferred for hours on
+  2026-12-11.
+- **Every other address** goes to Mailjet first and to the relay if Mailjet
+  fails.
+
+Each email in the queue records which route reached each recipient in
+`deliveries` (`{ to, via, at }`). When one group gets the email and the other
+fails on both routes, the attempt throws a `PartialDeliveryError`. The queue
+then removes the delivered recipients from `to` and retries only the rest, so
+nobody gets the email twice. Logs mark each group with `MAIL_SENT_VIA_MAILJET`
+or `MAIL_SENT_VIA_RELAY` followed by the queue id, and each failed first try
+with `MAIL_MAILJET_FAILED` or `MAIL_RELAY_FAILED`.
+
+## Footer
+
+`withDeliveryFooter()` (`functions/src/mailFooter.ts`) adds a closing block to
+every email at send time, on both routes. In Italian, Portuguese, Spanish and
+English, it asks people to add info@santodaime.it to their contacts and to mark
+the email «Not spam» if it landed in spam. For Gmail, those are the strongest
+signals that the portal's mail is wanted.
 
 ## Mailjet configuration
 
@@ -266,9 +295,10 @@ gcloud logging read 'textPayload:"MAIL_"' --project sao-irineu --freshness=1h
 ```
 
 Search by marker. `MAIL_SENT_VIA_MAILJET` and `MAIL_SENT_VIA_RELAY` identify the
-route that accepted the email, and `MAIL_MAILJET_FAILED` records the failure
-that triggered the fallback. Mailjet errors include the HTTP status and a
-provider error code when available.
+route that accepted the email, followed by the queue id. `MAIL_MAILJET_FAILED`
+and `MAIL_RELAY_FAILED` record the failure that sent a recipient group to its
+second route. Mailjet errors include the HTTP status and a provider error code
+when available.
 
 ```bash
 # emails the queue is retrying, delivered late, cancelled, or gave up on

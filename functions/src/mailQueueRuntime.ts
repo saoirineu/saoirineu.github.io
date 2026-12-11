@@ -15,14 +15,19 @@ import {
   type MailGuard,
   type MailKind
 } from './mailQueue';
+import { PartialDeliveryError, remainingRecipients, type Delivery } from './mailRouting';
 
 export type PortalMail = { to: string | string[]; subject: string; text: string };
 export type QueueOutcome = 'sent' | 'queued' | 'cancelled' | 'failed' | 'skipped';
 
 export type MailQueueDeps = {
   db: Firestore;
-  /** Hands one email to a provider. Throws if every route fails. */
-  send: (mail: { to: string[]; subject: string; text: string }) => Promise<void>;
+  /**
+   * Hands one email to the providers and reports which route reached each recipient.
+   * Throws when nobody got it, or a PartialDeliveryError when only some did. `id` is the
+   * queue document's, so provider reports can point back to the email.
+   */
+  send: (mail: { id: string; to: string[]; subject: string; text: string }) => Promise<Delivery[] | void>;
   /** Whether the account's address is confirmed; null when the account is gone. */
   isEmailVerified: (uid: string) => Promise<boolean | null>;
   now?: () => number;
@@ -120,12 +125,20 @@ export function createMailQueue(deps: MailQueueDeps) {
       return 'cancelled';
     }
 
+    // Each delivery carries its own time: arrayUnion cannot hold server timestamps.
+    const stamped = (deliveries: Delivery[]) => deliveries.map(delivery => ({ ...delivery, at: Timestamp.fromMillis(now()) }));
+    let delivered: Delivery[] | void;
     try {
-      await deps.send({ to: data.to, subject: data.subject, text: data.text });
+      delivered = await deps.send({ id: ref.id, to: data.to, subject: data.subject, text: data.text });
     } catch (error) {
       const reason = describeSendError(error);
       const nextAttemptAt = startedAt + nextRetryDelayMs(kind, { attempts, immediateAttempts: claim.immediateAttempts ?? 1 });
+      // Whoever already got it is taken off the list, so the retry does not send it twice.
+      const partial = error instanceof PartialDeliveryError ? error.delivered : [];
       await ref.update({
+        ...(partial.length
+          ? { to: remainingRecipients(data.to, partial), deliveries: FieldValue.arrayUnion(...stamped(partial)) }
+          : {}),
         nextAttemptAt: Timestamp.fromMillis(nextAttemptAt),
         lastError: reason,
         lastErrorAt: FieldValue.serverTimestamp(),
@@ -137,6 +150,7 @@ export function createMailQueue(deps: MailQueueDeps) {
 
     await ref.update({
       status: 'sent',
+      ...(delivered && delivered.length ? { deliveries: FieldValue.arrayUnion(...stamped(delivered)) } : {}),
       sentAt: FieldValue.serverTimestamp(),
       nextAttemptAt: FieldValue.delete(),
       updatedAt: FieldValue.serverTimestamp()
