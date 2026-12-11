@@ -29,6 +29,7 @@ import { buildBalanceByItem } from './sacrament/form';
 import { numberLocaleBySite, worksCopyByLocale } from './works/copy';
 import {
   buildWorkInput,
+  emptySacramentRow,
   initialWorkFilter,
   initialWorkForm,
   stocksForChurch,
@@ -135,7 +136,7 @@ export default function WorksPage() {
       } else {
         await createWork(input, uid);
       }
-      return [input.sacrament?.stockId, editing?.sacrament?.stockId].filter((id): id is string => !!id);
+      return [...new Set([...input.sacraments, ...(editing?.sacraments ?? [])].map(entry => entry.stockId))];
     },
     onSuccess: async stockIds => {
       resetForm();
@@ -152,7 +153,7 @@ export default function WorksPage() {
     mutationFn: (work: Work) => deleteWork(work.id),
     onSuccess: async (_, work) => {
       if (editing?.id === work.id) resetForm();
-      await refreshAfterWrite(work.sacrament ? [work.sacrament.stockId] : []);
+      await refreshAfterWrite([...new Set(work.sacraments.map(entry => entry.stockId))]);
     }
   });
 
@@ -229,8 +230,8 @@ export default function WorksPage() {
               setForm(prev => ({
                 ...prev,
                 churchId: formChurchId,
-                // Batches belong to a church's stocks, so a new church clears the pick.
-                ...(key === 'churchId' ? { sacramentItemId: '' } : {}),
+                // Batches belong to a church's stocks, so a new church clears the picks.
+                ...(key === 'churchId' ? { sacraments: [emptySacramentRow] } : {}),
                 [key]: value
               }));
             }}

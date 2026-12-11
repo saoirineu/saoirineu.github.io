@@ -88,6 +88,8 @@ export const copyByLocale = {
     selectChurch: 'Selecionar igreja...',
     refundHint: 'De um estoque europeu para um local: a igreja escolhida reembolsa o transporte adiantado pela Stella Azzurra. O valor aparece nas pendências da igreja, em Doações.',
     refundNoChurch: 'O estoque de destino não serve nenhuma igreja: vincule-o a uma antes de transferir, para que o reembolso do transporte tenha a quem ser cobrado.',
+    transferMailTo: 'A confirmação da transferência será enviada por email ao dirigente:',
+    transferMailMissing: 'Esta igreja não tem email do dirigente na sua ficha (Igrejas): nenhuma confirmação será enviada.',
   },
   en: {
     title: 'Sacrament',
@@ -174,6 +176,8 @@ export const copyByLocale = {
     selectChurch: 'Select a church...',
     refundHint: 'From a European stock to a local one: the chosen church refunds the transport Stella Azzurra advanced. The amount shows among the church\'s outstanding amounts, under Donations.',
     refundNoChurch: 'The destination stock serves no church: link it to one before transferring, so the transport refund has someone to charge.',
+    transferMailTo: 'The transfer confirmation will be emailed to the leader:',
+    transferMailMissing: 'This church has no leader email on its record (Churches): no confirmation will be sent.',
   },
   es: {
     title: 'Sacramento',
@@ -260,6 +264,8 @@ export const copyByLocale = {
     selectChurch: 'Seleccionar iglesia...',
     refundHint: 'De un stock europeo a uno local: la iglesia elegida reembolsa el transporte adelantado por Stella Azzurra. El importe aparece entre los pendientes de la iglesia, en Donaciones.',
     refundNoChurch: 'El stock de destino no sirve a ninguna iglesia: vincúlelo a una antes de transferir, para que el reembolso del transporte tenga a quién cobrarse.',
+    transferMailTo: 'La confirmación de la transferencia se enviará por email al dirigente:',
+    transferMailMissing: 'Esta iglesia no tiene email del dirigente en su ficha (Iglesias): no se enviará ninguna confirmación.',
   },
   it: {
     title: 'Sacramento',
@@ -346,6 +352,8 @@ export const copyByLocale = {
     selectChurch: 'Seleziona chiesa...',
     refundHint: 'Da una scorta europea a una locale: la chiesa scelta rimborsa il trasporto anticipato da Stella Azzurra. L\'importo compare tra i sospesi della chiesa, in Donazioni.',
     refundNoChurch: 'La scorta di destinazione non serve nessuna chiesa: collegala a una prima di trasferire, così il rimborso del trasporto ha a chi essere addebitato.',
+    transferMailTo: 'La conferma del trasferimento sarà inviata via email al dirigente:',
+    transferMailMissing: 'Questa chiesa non ha l\'email del dirigente nella sua scheda (Chiese): non sarà inviata nessuna conferma.',
   },
 } as const;
 

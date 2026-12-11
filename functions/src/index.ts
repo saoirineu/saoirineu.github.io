@@ -12,7 +12,8 @@ import { signReviewToken, verifyReviewToken, type TokenVerdict } from './reviewT
 import { evaluateThrottle, type ThrottleState } from './mailThrottle';
 import { isSelfNominatedLeader } from './leaderReference';
 import { computeCapacityRows, eventCapacityBuckets } from './eventCapacity';
-import { sameWorkExit, workExitTransaction, workExitTransactionId } from './workSacrament';
+import { workExitChanges, workExitTransactions } from './workSacrament';
+import { buildTransferConfirmationMail, planTransferConfirmation } from './transferMail';
 import type { MailGuard } from './mailQueue';
 import { createMailQueue, type QueueOutcome } from './mailQueueRuntime';
 
@@ -679,35 +680,109 @@ export const onRegistrationCapacityChange = onDocumentWritten(
 );
 
 /**
- * Books the Daime a recorded work used as an exit movement in the Sacrament ledger.
+ * Books the Daime a recorded work used as exit movements in the Sacrament ledger, one per
+ * batch (a work can use up to three since 2026-12-11).
  *
  * Church managers may record works but not write sacramentTransactions, which stay
- * custodian-only; the rules check at write time that the batch belongs to a stock
- * linked to the work's church. The movement lives at a deterministic id, so edits
- * and retries rewrite it rather than booking the Daime twice, and deleting the
- * work (or removing its Daime) removes it.
+ * custodian-only; the rules check at write time that each batch belongs to a stock
+ * linked to the work's church. The movements live at deterministic ids, so edits
+ * and retries rewrite them rather than booking the Daime twice, and deleting the
+ * work (or removing a batch) removes its movement.
  */
 export const onWorkSacramentChange = onDocumentWritten(
   { document: 'trabalhos/{workId}' },
   async event => {
     const { workId } = event.params;
-    const before = workExitTransaction(workId, event.data?.before.data());
-    const after = workExitTransaction(workId, event.data?.after.data());
-    if (sameWorkExit(before, after)) return;
+    const { write, remove } = workExitChanges(
+      workExitTransactions(workId, event.data?.before.data()),
+      workExitTransactions(workId, event.data?.after.data())
+    );
+    if (write.length === 0 && remove.length === 0) return;
 
     const db = getFirestore();
-    const ref = db.doc(`sacramentTransactions/${workExitTransactionId(workId)}`);
+    await db.runTransaction(async transaction => {
+      const refs = write.map(([id]) => db.doc(`sacramentTransactions/${id}`));
+      const existing = await Promise.all(refs.map(ref => transaction.get(ref)));
+      const now = FieldValue.serverTimestamp();
+      write.forEach(([, movement], index) => {
+        // A rewrite keeps the movement's createdAt.
+        if (existing[index].exists) transaction.set(refs[index], { ...movement, updatedAt: now }, { merge: true });
+        else transaction.set(refs[index], { ...movement, createdAt: now, updatedAt: now });
+      });
+      for (const id of remove) transaction.delete(db.doc(`sacramentTransactions/${id}`));
+    });
+  }
+);
 
-    if (!after) {
-      await ref.delete();
+/**
+ * Emails the receiving church's leader when the custodians transfer Daime from a European
+ * stock to a local one (2026-12-11): date, both stocks, type of Sacrament, quantity and the
+ * new batch's reference. Fires on the transfer's entry, which the page writes together with
+ * the new batch, so the batch exists by then. The leader is the one on the church's record
+ * (leaderEmail) of the church charged for the transport, or of the stock's only church.
+ * Later corrections of the transfer send nothing; undoing it before the email goes out
+ * cancels it.
+ */
+export const onSacramentTransferEntry = onDocumentCreated(
+  {
+    document: 'sacramentTransactions/{transactionId}',
+    secrets: MAIL_SECRETS,
+  },
+  async event => {
+    const { transactionId } = event.params;
+    const entry = event.data?.data();
+    const exitId = typeof entry?.transferExitId === 'string' ? entry.transferExitId : '';
+    if (!entry || !exitId) return;
+
+    const db = getFirestore();
+    const read = async (path: string) => (await db.doc(path).get()).data();
+    const sourceStockId = typeof entry.sourceStockId === 'string' ? entry.sourceStockId : '';
+    const [exit, sourceStock, destinationStock, batch] = await Promise.all([
+      read(`sacramentTransactions/${exitId}`),
+      sourceStockId ? read(`sacramentStocks/${sourceStockId}`) : Promise.resolve(undefined),
+      read(`sacramentStocks/${entry.stockId}`),
+      read(`sacramentItems/${entry.itemId}`),
+    ]);
+
+    const plan = planTransferConfirmation({ entry, exit, sourceStock, destinationStock });
+    if (!plan.send) {
+      if (plan.reason === 'no-church') console.warn(`MAIL_TRANSFER_NO_CHURCH ${transactionId}`);
       return;
     }
 
-    await db.runTransaction(async transaction => {
-      const existing = await transaction.get(ref);
-      const now = FieldValue.serverTimestamp();
-      transaction.set(ref, existing.exists ? { ...after, updatedAt: now } : { ...after, createdAt: now, updatedAt: now });
+    const church = await read(`churches/${plan.churchId}`);
+    const leaderEmail = typeof church?.leaderEmail === 'string' ? church.leaderEmail.trim() : '';
+    if (!leaderEmail) {
+      console.warn(`MAIL_TRANSFER_NO_LEADER_EMAIL ${transactionId} church ${plan.churchId}`);
+      return;
+    }
+
+    const churchName = typeof church?.name === 'string' ? church.name : plan.churchId;
+    const refund = exit?.reimbursement as { churchId?: unknown; amount?: unknown } | undefined;
+    const mail = buildTransferConfirmationMail({
+      portalName: PORTAL_NAME,
+      portalDescription: PORTAL_DESCRIPTION_IT,
+      sacramentUrl: `${appBaseUrl.value().replace(/\/$/, '')}/sacrament`,
+      leaderName: typeof church?.leaderName === 'string' ? church.leaderName.trim() : '',
+      churchName,
+      date: typeof entry.date === 'string' ? entry.date : '',
+      sourceStockName: typeof sourceStock?.name === 'string' ? sourceStock.name : String(entry.sourceStockName ?? ''),
+      destinationStockName: typeof destinationStock?.name === 'string' ? destinationStock.name : '',
+      batchId: String(entry.itemId ?? ''),
+      batch,
+      quantity: typeof entry.quantity === 'number' ? entry.quantity : 0,
+      unit: batch?.form === 'gel' ? 'kg' : 'L',
+      refund: refund?.churchId === plan.churchId && typeof refund.amount === 'number'
+        ? { amount: refund.amount, churchName }
+        : undefined,
     });
+
+    // Undoing the transfer deletes this entry, which cancels an email still waiting to go out.
+    const guard: MailGuard = { type: 'docField', path: `sacramentTransactions/${transactionId}`, field: 'transferExitId', oneOf: [exitId] };
+    await deliverOrQueue(
+      { to: leaderEmail, subject: mail.subject, text: mail.text },
+      { kind: 'transfer-confirmation', id: `transfer-${event.id}`, guard, retryAtOnce: true }
+    );
   }
 );
 

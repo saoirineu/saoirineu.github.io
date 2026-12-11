@@ -103,8 +103,12 @@ Comportamento, permissoes e limitacoes: [work-records.md](work-records.md).
 - attendees: { total, initiated } (inteiros, initiated <= total). A interface mostra `initiated`
   como "Membri ICEFLU"; os "Visitatori" sao derivados como total - initiated e nao sao gravados.
   Ate a reuniao de 2026-10-20 eram "fardati" e "bianchi"; registros anteriores nao foram migrados
-- sacrament?: { stockId, itemId, itemLabel? (datas do feitio em AAAA-MM-DD, formatadas na exibição), quantity, unit: `L`|`kg` }: lote de um estoque
-  vinculado a igreja (`sacramentStocks.churchIds`); `kg` para itens `gel`. Obrigatorio no formulario
+- sacraments?: lista de 1 a 2 { stockId, itemId, itemLabel? (datas do feitio em AAAA-MM-DD, formatadas na exibição), quantity, unit: `L`|`kg` },
+  desde 2026-12-11: lotes diferentes, cada um de um estoque vinculado a igreja (`sacramentStocks.churchIds`);
+  `kg` para itens `gel`. Obrigatorio no formulario (ao menos um). O limite de 2 vem do orcamento de 1000
+  expressoes das regras (ver [work-records.md](work-records.md), decisao 19)
+- sacrament?: o mesmo objeto, um so lote, nos registros gravados antes; o app o le como lista de um e grava
+  `sacraments` (removendo `sacrament`) no proximo salvamento. Um registro nunca tem os dois
 - contributions: { collected } em euros. A quota ICEFLU Brasil e derivada e nao gravada; o antigo
   `icefluBrazilQuota` digitado (incluia o feitio) saiu com a reuniao de 2026-10-20. Registros
   anteriores a dezembro de 2026 podem ter ainda `venueCost` (custo da estrutura), que nao conta
@@ -123,9 +127,9 @@ Comportamento, permissoes e limitacoes: [work-records.md](work-records.md).
   visitorRate } no proximo salvamento. Esses registros nao entram nos valores pendentes de Doacoes
 - reviewStatus: `pre-approved` | `reviewed`; reviewedAt?, reviewedBy? (so quando `reviewed`)
 - createdBy, createdAt, updatedBy, updatedAt
-- Efeito colateral: a Cloud Function `onWorkSacramentChange` mantem uma saida em
-  `sacramentTransactions/work-{workId}` espelhando `sacrament` (criada, reescrita ou removida
-  junto com o registro).
+- Efeito colateral: a Cloud Function `onWorkSacramentChange` mantem uma saida por lote em
+  `sacramentTransactions/work-{workId}` (o primeiro, ou o `sacrament` antigo) e `work-{workId}-2` (o segundo),
+  criadas, reescritas ou removidas junto com o registro.
 - Os dois documentos do prototipo antigo (titulo/hinarios/igrejasResponsaveis, sem `churchId`)
   so ficam visiveis a admins.
 
@@ -204,7 +208,10 @@ Fonte de verdade dos campos: `frontend/src/lib/sacrament.ts`.
   e a entrada desse lote, e se preciso o proprio estoque novo. Saida e entrada se apontam
   (`transferEntryId`/`transferExitId`); corrigir a saida corrige a entrada, excluir a saida desfaz tudo
   (recusado se o lote novo ja teve outros movimentos), e um lote com transferencias nao se exclui sozinho.
-  Movimentos com `workId` (id `work-{workId}`) sao escritos pela Cloud Function a partir do registro
+  Quando a entrada de uma transferencia de um estoque `european` para um `local` e criada, a Cloud Function
+  `onSacramentTransferEntry` envia uma confirmacao ao `leaderEmail` da igreja (a do reembolso, senao a unica
+  que o estoque de destino atende); ver [iceflu-donations.md](iceflu-donations.md), decisao 10.
+  Movimentos com `workId` (id `work-{workId}` ou `work-{workId}-2`) sao escritos pela Cloud Function a partir do registro
   de trabalho; as regras recusam qualquer escrita de cliente neles, e a pagina nao exclui um lote ou
   estoque que os tenha. `createdBy` e sempre quem registrou e nao muda depois.
 

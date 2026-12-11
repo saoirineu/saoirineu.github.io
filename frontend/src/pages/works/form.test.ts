@@ -4,8 +4,10 @@ import { DEFAULT_QUOTA_CATALOG, workQuotaForCategory, type WorkQuotaRates } from
 import type { SacramentItem, SacramentStock } from '../../lib/sacrament';
 import type { Work } from '../../lib/works';
 import {
+  addSacramentRow,
   availableForWork,
   buildWorkInput,
+  canAddSacramentRow,
   computeWorkQuota,
   filterWorks,
   formWorkQuota,
@@ -15,7 +17,9 @@ import {
   parseDecimal,
   parseQuotaCatalog,
   quotaCatalogToForm,
+  removeSacramentRow,
   sacramentItemLabel,
+  sacramentRowOptions,
   stocksForChurch,
   summarizeWorks,
   validateWorkForm,
@@ -63,8 +67,7 @@ function makeForm(overrides: Partial<WorkFormState> = {}): WorkFormState {
     workTypeId: 'concentracao',
     totalAttendees: '20',
     initiatedAttendees: '12',
-    sacramentItemId: 'item-1',
-    sacramentQuantity: '0,75',
+    sacraments: [{ itemId: 'item-1', quantity: '0,75' }],
     contributionsCollected: '400',
     ...overrides
   };
@@ -80,7 +83,7 @@ function makeWork(overrides: Partial<Work> = {}): Work {
     workTypeLabel: 'Concentração (15 e 30)',
     officialCalendar: true,
     attendees: { total: 20, initiated: 12 },
-    sacrament: { stockId: 'stock-1', itemId: 'item-1', quantity: 0.75, unit: 'L' },
+    sacraments: [{ stockId: 'stock-1', itemId: 'item-1', quantity: 0.75, unit: 'L' }],
     contributions: { collected: 400 },
     icefluQuota: rates,
     reviewStatus: 'pre-approved',
@@ -146,7 +149,16 @@ describe('works form validation', () => {
 
   it('rejects more ICEFLU members than participants, and a zero Daime quantity', () => {
     expect(validateWorkForm(makeForm({ initiatedAttendees: '21' }), { today })).toEqual(['initiatedAboveTotal']);
-    expect(validateWorkForm(makeForm({ sacramentQuantity: '0' }), { today })).toEqual(['sacramentQuantity']);
+    expect(validateWorkForm(makeForm({ sacraments: [{ itemId: 'item-1', quantity: '0' }] }), { today })).toEqual(['sacramentQuantity']);
+  });
+
+  it('checks every Sacrament row: each needs its batch and a quantity', () => {
+    const second = { itemId: 'item-gel', quantity: '0,2' };
+    expect(validateWorkForm(makeForm({ sacraments: [{ itemId: 'item-1', quantity: '0,75' }, second] }), { today })).toEqual([]);
+    expect(validateWorkForm(makeForm({ sacraments: [{ itemId: 'item-1', quantity: '0,75' }, { itemId: '', quantity: '0,2' }] }), { today }))
+      .toEqual(['sacramentItem']);
+    expect(validateWorkForm(makeForm({ sacraments: [{ itemId: 'item-1', quantity: '0,75' }, { itemId: 'item-gel', quantity: '' }] }), { today }))
+      .toEqual(['sacramentQuantity']);
   });
 });
 
@@ -172,13 +184,13 @@ describe('works payload', () => {
       venueText: 'Casa',
       hymnalText: 'O Cruzeiro',
       attendees: { total: 20, initiated: 12 },
-      sacrament: {
+      sacraments: [{
         stockId: 'stock-1',
         itemId: 'item-1',
         itemLabel: 'Stella Azzurra · 2° grau · 3x1 · Céu do Mapiá · 2025-03-10',
         quantity: 0.75,
         unit: 'L'
-      },
+      }],
       contributions: { collected: 400 },
       icefluQuota: rates
     });
@@ -186,14 +198,29 @@ describe('works payload', () => {
 
   it('books gel in kg', () => {
     const input = buildWorkInput({
-      form: makeForm({ sacramentItemId: 'item-gel', sacramentQuantity: '0.2' }),
+      form: makeForm({ sacraments: [{ itemId: 'item-gel', quantity: '0.2' }] }),
       churchName: 'Stella Azzurra',
       workTypes,
       otherLabel: 'Altro',
       sacramentOptions: options,
       rates
     });
-    expect(input.sacrament).toMatchObject({ itemId: 'item-gel', unit: 'kg', quantity: 0.2 });
+    expect(input.sacraments).toEqual([expect.objectContaining({ itemId: 'item-gel', unit: 'kg', quantity: 0.2 })]);
+  });
+
+  it('books each Sacrament row from its own batch, in the order entered', () => {
+    const input = buildWorkInput({
+      form: makeForm({ sacraments: [{ itemId: 'item-gel', quantity: '0,2' }, { itemId: 'item-1', quantity: '1,5' }] }),
+      churchName: 'Stella Azzurra',
+      workTypes,
+      otherLabel: 'Altro',
+      sacramentOptions: options,
+      rates
+    });
+    expect(input.sacraments).toEqual([
+      expect.objectContaining({ stockId: 'stock-1', itemId: 'item-gel', unit: 'kg', quantity: 0.2 }),
+      expect.objectContaining({ stockId: 'stock-1', itemId: 'item-1', unit: 'L', quantity: 1.5 })
+    ]);
   });
 
   it('stores the free-text description for "other" works', () => {
@@ -245,10 +272,10 @@ describe('works payload', () => {
     const existing = makeWork({
       workTypeId: 'retired-type',
       workTypeLabel: 'Tipo antigo',
-      sacrament: { stockId: 'old-stock', itemId: 'old-item', itemLabel: 'Old batch', quantity: 1, unit: 'L' }
+      sacraments: [{ stockId: 'old-stock', itemId: 'old-item', itemLabel: 'Old batch', quantity: 1, unit: 'L' }]
     });
     const input = buildWorkInput({
-      form: { ...workToForm(existing), sacramentQuantity: '1,5' },
+      form: { ...workToForm(existing), sacraments: [{ itemId: 'old-item', quantity: '1,5' }] },
       churchName: 'Stella Azzurra',
       workTypes,
       otherLabel: 'Altro',
@@ -258,7 +285,7 @@ describe('works payload', () => {
     });
     expect(input.workTypeLabel).toBe('Tipo antigo');
     expect(input.officialCalendar).toBe(true);
-    expect(input.sacrament).toEqual({ stockId: 'old-stock', itemId: 'old-item', itemLabel: 'Old batch', quantity: 1.5, unit: 'L' });
+    expect(input.sacraments).toEqual([{ stockId: 'old-stock', itemId: 'old-item', itemLabel: 'Old batch', quantity: 1.5, unit: 'L' }]);
   });
 
   it('round-trips a saved record through the form', () => {
@@ -266,8 +293,36 @@ describe('works payload', () => {
     expect(workToForm(work)).toEqual(makeForm({
       venueText: 'Casa',
       hymnalText: 'O Cruzeiro',
-      sacramentQuantity: '0.75'
+      sacraments: [{ itemId: 'item-1', quantity: '0.75' }]
     }));
+  });
+
+  it('opens a record with no Sacrament on one empty row', () => {
+    expect(workToForm(makeWork({ sacraments: [] })).sacraments).toEqual([{ itemId: '', quantity: '' }]);
+  });
+});
+
+describe('works Sacrament rows', () => {
+  it('adds rows up to two', () => {
+    const one = [{ itemId: 'item-1', quantity: '1' }];
+    expect(canAddSacramentRow(one)).toBe(true);
+    const two = addSacramentRow(one);
+    expect(two).toEqual([{ itemId: 'item-1', quantity: '1' }, { itemId: '', quantity: '' }]);
+    expect(canAddSacramentRow(two)).toBe(false);
+    expect(addSacramentRow(two)).toEqual(two);
+  });
+
+  it('removes a row, but empties the last one instead of removing it', () => {
+    const rows = [{ itemId: 'item-1', quantity: '1' }, { itemId: 'item-gel', quantity: '0,2' }];
+    expect(removeSacramentRow(rows, 0)).toEqual([{ itemId: 'item-gel', quantity: '0,2' }]);
+    expect(removeSacramentRow([rows[0]], 0)).toEqual([{ itemId: '', quantity: '' }]);
+  });
+
+  it('offers each row the batches the other rows have not taken', () => {
+    const rows = [{ itemId: 'item-1', quantity: '1' }, { itemId: '', quantity: '' }];
+    expect(sacramentRowOptions(options, rows, 0).map(option => option.item.id)).toEqual(['item-1', 'item-gel']);
+    expect(sacramentRowOptions(options, rows, 1).map(option => option.item.id)).toEqual(['item-gel']);
+    expect(sacramentRowOptions(options, [rows[0], { itemId: 'item-gel', quantity: '0,2' }], -1)).toEqual([]);
   });
 });
 
@@ -400,6 +455,12 @@ describe('works Daime options', () => {
     expect(availableForWork(options[0])).toBe(4);
     expect(availableForWork(options[0], makeWork())).toBe(4.75);
     expect(availableForWork(options[1], makeWork())).toBe(1);
+    const both = makeWork({ sacraments: [
+      { stockId: 'stock-1', itemId: 'item-1', quantity: 0.75, unit: 'L' },
+      { stockId: 'stock-1', itemId: 'item-gel', quantity: 0.2, unit: 'kg' }
+    ] });
+    expect(availableForWork(options[0], both)).toBe(4.75);
+    expect(availableForWork(options[1], both)).toBe(1.2);
   });
 
   it('labels a batch without optional details by stock and id', () => {
@@ -415,10 +476,10 @@ describe('works list helpers', () => {
       date: '2025-12-15',
       churchId: 'church-2',
       reviewStatus: 'reviewed',
-      sacrament: { stockId: 's', itemId: 'g', quantity: 0.25, unit: 'kg' },
+      sacraments: [{ stockId: 's', itemId: 'g', quantity: 0.25, unit: 'kg' }],
       contributions: { collected: 100 }
     }),
-    makeWork({ id: 'c', date: '2026-01-06', sacrament: undefined })
+    makeWork({ id: 'c', date: '2026-01-06', sacraments: [] })
   ];
 
   it('totals participants, Daime by unit, and money', () => {

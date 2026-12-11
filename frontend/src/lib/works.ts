@@ -32,6 +32,20 @@ export type WorkReviewStatus = 'pre-approved' | 'reviewed';
 
 export type WorkSacramentUnit = 'L' | 'kg';
 
+export type WorkSacrament = {
+  stockId: string;
+  itemId: string;
+  itemLabel?: string;
+  quantity: number;
+  unit: WorkSacramentUnit;
+};
+
+/**
+ * How many batches a work can name. firestore.rules checks each one (about 120 of the 1000
+ * expressions a write may evaluate, and two of its ten document reads); a third no longer fits.
+ */
+export const MAX_WORK_SACRAMENTS = 2;
+
 export type Work = {
   id: string;
   churchId: string;
@@ -52,13 +66,12 @@ export type Work = {
    * 2026-10-20 meeting these were fardados and bianchi; older records keep that meaning.
    */
   attendees: { total: number; initiated: number };
-  sacrament?: {
-    stockId: string;
-    itemId: string;
-    itemLabel?: string;
-    quantity: number;
-    unit: WorkSacramentUnit;
-  };
+  /**
+   * The Daime batches the work used, each from a stock linked to its church; up to
+   * MAX_WORK_SACRAMENTS since 2026-12-11. Records saved before hold a single `sacrament`,
+   * read here as a one-batch list and stored as `sacraments` at their next save.
+   */
+  sacraments: WorkSacrament[];
   /**
    * EUR. The ICEFLU share is derived, never stored. Records saved before December 2026 may
    * still hold a `venueCost`; it no longer counts and is dropped at their next save.
@@ -93,13 +106,30 @@ function dateString(value: unknown): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
+function mapWorkSacrament(value: unknown): WorkSacrament | null {
+  const sacrament = asRecord(value);
+  const itemId = asOptionalString(sacrament.itemId);
+  const stockId = asOptionalString(sacrament.stockId);
+  if (!itemId || !stockId) return null;
+  return {
+    stockId,
+    itemId,
+    itemLabel: asOptionalString(sacrament.itemLabel),
+    quantity: asOptionalNumber(sacrament.quantity) ?? 0,
+    unit: sacrament.unit === 'kg' ? 'kg' : 'L'
+  };
+}
+
+/** `sacraments`, or the single `sacrament` of a record saved before 2026-12-11. */
+function mapWorkSacraments(data: Record<string, unknown>): WorkSacrament[] {
+  const stored = Array.isArray(data.sacraments) ? data.sacraments : data.sacrament ? [data.sacrament] : [];
+  return stored.map(mapWorkSacrament).filter((entry): entry is WorkSacrament => entry !== null);
+}
+
 function mapWork(id: string, value: unknown): Work {
   const data = asRecord(value);
   const attendees = asRecord(data.attendees);
   const contributions = asRecord(data.contributions);
-  const sacrament = asRecord(data.sacrament);
-  const itemId = asOptionalString(sacrament.itemId);
-  const stockId = asOptionalString(sacrament.stockId);
 
   return {
     id,
@@ -116,15 +146,7 @@ function mapWork(id: string, value: unknown): Work {
       total: asOptionalNumber(attendees.total) ?? 0,
       initiated: asOptionalNumber(attendees.initiated) ?? 0
     },
-    sacrament: itemId && stockId
-      ? {
-          stockId,
-          itemId,
-          itemLabel: asOptionalString(sacrament.itemLabel),
-          quantity: asOptionalNumber(sacrament.quantity) ?? 0,
-          unit: sacrament.unit === 'kg' ? 'kg' : 'L'
-        }
-      : undefined,
+    sacraments: mapWorkSacraments(data),
     contributions: {
       collected: asOptionalNumber(contributions.collected) ?? 0
     },
@@ -176,7 +198,7 @@ function workPayload(input: WorkInput) {
   };
 }
 
-function sacramentPayload(sacrament: NonNullable<WorkInput['sacrament']>) {
+function sacramentPayload(sacrament: WorkSacrament) {
   return removeUndefinedDeep({
     stockId: sacrament.stockId,
     itemId: sacrament.itemId,
@@ -192,7 +214,7 @@ export async function createWork(input: WorkInput, uid: string) {
     workTypeOther: input.workTypeOther || undefined,
     venueText: input.venueText || undefined,
     hymnalText: input.hymnalText || undefined,
-    sacrament: input.sacrament ? sacramentPayload(input.sacrament) : undefined,
+    sacraments: input.sacraments.length ? input.sacraments.map(sacramentPayload) : undefined,
     reviewStatus: 'pre-approved' satisfies WorkReviewStatus,
     createdBy: uid,
     createdAt: serverTimestamp(),
@@ -213,7 +235,9 @@ export async function updateWork(id: string, input: WorkInput, options: { uid: s
     workTypeOther: input.workTypeOther || deleteField(),
     venueText: input.venueText || deleteField(),
     hymnalText: input.hymnalText || deleteField(),
-    sacrament: input.sacrament ? sacramentPayload(input.sacrament) : deleteField(),
+    sacraments: input.sacraments.length ? input.sacraments.map(sacramentPayload) : deleteField(),
+    // An older record's single batch is now the list's first.
+    sacrament: deleteField(),
     updatedBy: options.uid,
     updatedAt: serverTimestamp()
   };

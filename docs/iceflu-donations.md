@@ -75,6 +75,33 @@ From the requester's note:
      non-ICEFLU churches owe nothing; older works are left out), as the note applies these
      functions to new records.
 
+### Transfer confirmation email (2026-12-11, second note)
+
+> Quando il portale registra il trasferimento e crea il lotto nella scorta di destinazione,
+> invia una conferma all'indirizzo del dirigente locale indicato nella scheda della chiesa
+> destinataria. [...] Per il mittente, useremo l'email stock@santodaime.eu appena sarà fatta.
+
+10. **A European-to-local transfer emails the local church's leader.** The Cloud Function
+    `onSacramentTransferEntry` ([index.ts](../functions/src/index.ts), content in
+    [transferMail.ts](../functions/src/transferMail.ts)) runs when a transfer's entry is created
+    in the destination stock. It writes to the `leaderEmail` of the church's record (*Chiese*).
+    The church is the one charged with the transport refund, otherwise the only church the
+    destination stock serves. The email gives the date, the source and destination stocks, the
+    type of Sacrament (degree, concentration, form, origin and feitio), the quantity, the new
+    batch's reference (its id) and, when there is one, the refund. Like the portal's other
+    emails, it is written in Italian, Portuguese, Spanish and English, with an English subject,
+    and it goes through the mail queue ([email-delivery.md](email-delivery.md)).
+    - No email for transfers between two stocks of the same kind, or from a stock not marked
+      European. None when the church has no `leaderEmail`, or the destination serves no church
+      or several and none is charged. Those cases log `MAIL_TRANSFER_NO_LEADER_EMAIL` or
+      `MAIL_TRANSFER_NO_CHURCH`.
+    - Correcting a transfer later sends nothing. Undoing it while the email is still queued
+      cancels the email.
+    - **Sender:** for now the portal's usual one. Moving to `stock@santodaime.eu` once that
+      mailbox exists needs a sender carried per email through the queue and the Mailjet call,
+      the santodaime.eu domain validated in Mailjet (SPF/DKIM), and a decision for the PHP
+      fallback relay, which sends only as its own santodaime.it address.
+
 ## How it works
 
 ### Data
@@ -138,7 +165,8 @@ church-scoped", 6 tests).
 ## Rolling it out
 
 1. `make firebase-rules` (Firestore and Storage rules), or `make deploy-backend` together with
-   the work-records function.
+   the work-records functions. The transfer email (decision 10) needs `make deploy-functions`,
+   and a `leaderEmail` on each church that local stocks serve.
 2. Deploy the frontend.
 3. Church managers are the same as for works: assign them in *Lavori → Gestori delle chiese*.
    Unlike works, donations need no stock setup.

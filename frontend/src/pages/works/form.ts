@@ -1,6 +1,6 @@
 import { owesQuota, type QuotaCatalog, type WorkQuotaRates } from '../../lib/icefluQuota';
 import type { SacramentItem, SacramentStock } from '../../lib/sacrament';
-import type { Work, WorkInput } from '../../lib/works';
+import { MAX_WORK_SACRAMENTS, type Work, type WorkInput, type WorkSacrament } from '../../lib/works';
 import { OTHER_WORK_TYPE_ID, type WorkType } from '../../lib/workTypes';
 import type { SiteLocale } from '../../lib/siteLocale';
 import { feitioDateRange, formatSacramentDate } from '../sacrament/form';
@@ -16,10 +16,14 @@ export type WorkFormState = {
   hymnalText: string;
   totalAttendees: string;
   initiatedAttendees: string;
-  sacramentItemId: string;
-  sacramentQuantity: string;
+  /** One row per Daime batch used: the batch and the quantity, as typed. */
+  sacraments: SacramentRowForm[];
   contributionsCollected: string;
 };
+
+export type SacramentRowForm = { itemId: string; quantity: string };
+
+export const emptySacramentRow: SacramentRowForm = { itemId: '', quantity: '' };
 
 export function initialWorkForm(churchId = ''): WorkFormState {
   return {
@@ -31,8 +35,7 @@ export function initialWorkForm(churchId = ''): WorkFormState {
     hymnalText: '',
     totalAttendees: '',
     initiatedAttendees: '',
-    sacramentItemId: '',
-    sacramentQuantity: '',
+    sacraments: [emptySacramentRow],
     contributionsCollected: ''
   };
 }
@@ -51,8 +54,9 @@ export function workToForm(work: Work): WorkFormState {
     hymnalText: work.hymnalText ?? '',
     totalAttendees: numberText(work.attendees.total),
     initiatedAttendees: numberText(work.attendees.initiated),
-    sacramentItemId: work.sacrament?.itemId ?? '',
-    sacramentQuantity: numberText(work.sacrament?.quantity),
+    sacraments: work.sacraments.length
+      ? work.sacraments.map(entry => ({ itemId: entry.itemId, quantity: numberText(entry.quantity) }))
+      : [emptySacramentRow],
     contributionsCollected: numberText(work.contributions.collected)
   };
 }
@@ -121,8 +125,42 @@ export function stocksForChurch(stocks: readonly SacramentStock[], churchId: str
  * already in the ledger, so it is added back before comparing.
  */
 export function availableForWork(option: SacramentOption, existing?: Work) {
-  const own = existing?.sacrament?.itemId === option.item.id ? existing.sacrament.quantity : 0;
+  const own = existing?.sacraments
+    .filter(entry => entry.itemId === option.item.id)
+    .reduce((sum, entry) => sum + entry.quantity, 0) ?? 0;
   return option.balance + own;
+}
+
+/**
+ * The batches a row can pick: the church's, less those the other rows already use.
+ * An index of -1 asks what a new row could pick.
+ */
+export function sacramentRowOptions(options: readonly SacramentOption[], rows: readonly SacramentRowForm[], index: number) {
+  const taken = new Set(rows.filter((_, other) => other !== index).map(row => row.itemId).filter(Boolean));
+  return options.filter(option => !taken.has(option.item.id));
+}
+
+/**
+ * The batch an edited record names that the church no longer offers (its stock was
+ * unlinked since): the record keeps it.
+ */
+export function keptSacrament(itemId: string, options: readonly SacramentOption[], existing?: Work | null): WorkSacrament | undefined {
+  if (!itemId || options.some(option => option.item.id === itemId)) return undefined;
+  return existing?.sacraments.find(entry => entry.itemId === itemId);
+}
+
+export function canAddSacramentRow(rows: readonly SacramentRowForm[]) {
+  return rows.length < MAX_WORK_SACRAMENTS;
+}
+
+export function addSacramentRow(rows: readonly SacramentRowForm[]): SacramentRowForm[] {
+  return canAddSacramentRow(rows) ? [...rows, emptySacramentRow] : [...rows];
+}
+
+/** Removes a row; the last one left is emptied instead, since a work names at least one batch. */
+export function removeSacramentRow(rows: readonly SacramentRowForm[], index: number): SacramentRowForm[] {
+  const left = rows.filter((_, other) => other !== index);
+  return left.length ? left : [emptySacramentRow];
 }
 
 // ─── validation ────────────────────────────────────────────────────────────────
@@ -159,9 +197,11 @@ export function validateWorkForm(form: WorkFormState, options: { today: string }
   if (initiated === null) errors.push('initiatedAttendees');
   if (total !== null && initiated !== null && initiated > total) errors.push('initiatedAboveTotal');
 
-  if (!form.sacramentItemId) errors.push('sacramentItem');
-  const quantity = parseDecimal(form.sacramentQuantity);
-  if (quantity === null || quantity <= 0) errors.push('sacramentQuantity');
+  if (form.sacraments.length === 0 || form.sacraments.some(row => !row.itemId)) errors.push('sacramentItem');
+  if (form.sacraments.some(row => {
+    const quantity = parseDecimal(row.quantity);
+    return quantity === null || quantity <= 0;
+  })) errors.push('sacramentQuantity');
 
   if (parseDecimal(form.contributionsCollected) === null) errors.push('contributionsCollected');
 
@@ -187,7 +227,7 @@ export function isOfficialCalendar(
 // ─── payload ───────────────────────────────────────────────────────────────────
 
 /**
- * Builds the record from a form that passed validateWorkForm. The batch is resolved
+ * Builds the record from a form that passed validateWorkForm. Each batch is resolved
  * from the church's options; a record whose batch is no longer offered (its stock
  * was unlinked since) keeps the batch it was saved with. `rates` are those in force
  * for the church's category, which only a new record takes: an existing one keeps its own.
@@ -204,21 +244,22 @@ export function buildWorkInput(args: {
   const { form, churchName, workTypes, otherLabel, sacramentOptions, rates, existing } = args;
   const isOther = form.workTypeId === OTHER_WORK_TYPE_ID;
   const workType = workTypes.find(type => type.id === form.workTypeId);
-  const option = sacramentOptions.find(entry => entry.item.id === form.sacramentItemId);
-  const quantity = parseDecimal(form.sacramentQuantity) ?? 0;
 
-  const keptSacrament = !option && existing?.sacrament?.itemId === form.sacramentItemId ? existing.sacrament : undefined;
-  const sacrament = option
-    ? {
+  const sacraments = form.sacraments.flatMap((row): WorkSacrament[] => {
+    const quantity = parseDecimal(row.quantity) ?? 0;
+    const option = sacramentOptions.find(entry => entry.item.id === row.itemId);
+    if (option) {
+      return [{
         stockId: option.stock.id,
         itemId: option.item.id,
         itemLabel: sacramentItemLabel(option.item, option.stock),
         quantity,
         unit: sacramentUnit(option.item)
-      }
-    : keptSacrament
-      ? { ...keptSacrament, quantity }
-      : undefined;
+      }];
+    }
+    const kept = keptSacrament(row.itemId, sacramentOptions, existing);
+    return kept ? [{ ...kept, quantity }] : [];
+  });
 
   return {
     churchId: form.churchId,
@@ -236,7 +277,7 @@ export function buildWorkInput(args: {
       total: parseCount(form.totalAttendees) ?? 0,
       initiated: parseCount(form.initiatedAttendees) ?? 0
     },
-    sacrament,
+    sacraments,
     contributions: {
       collected: parseDecimal(form.contributionsCollected) ?? 0
     },
@@ -467,8 +508,10 @@ export function summarizeWorks(works: readonly Work[]): WorkTotals {
       totals.count += 1;
       totals.attendees += work.attendees.total;
       totals.initiated += work.attendees.initiated;
-      if (work.sacrament?.unit === 'kg') totals.kg += work.sacrament.quantity;
-      else if (work.sacrament) totals.liters += work.sacrament.quantity;
+      for (const entry of work.sacraments) {
+        if (entry.unit === 'kg') totals.kg += entry.quantity;
+        else totals.liters += entry.quantity;
+      }
       totals.collected += work.contributions.collected;
       totals.quota += workQuota(work)?.owed ?? 0;
       return totals;

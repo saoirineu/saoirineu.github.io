@@ -12,7 +12,9 @@ import type { ChurchOption } from '../../providers/useChurchRecordAccess';
 import { formatQuantity, inputCls, labelCls } from '../sacrament/form';
 import type { WorksCopy } from './copy';
 import {
+  addSacramentRow,
   availableForWork,
+  canAddSacramentRow,
   filterWorks,
   formatEuro,
   formatPercent,
@@ -20,10 +22,13 @@ import {
   formWorkQuota,
   initiatedKind,
   isOfficialCalendar,
+  keptSacrament,
   parseDecimal,
   parseQuotaCatalog,
   quotaCatalogToForm,
+  removeSacramentRow,
   sacramentItemLabel,
+  sacramentRowOptions,
   sacramentUnit,
   summarizeWorks,
   whiteAttendees,
@@ -243,12 +248,9 @@ export function WorkRecordForm({
     ? { id: editing.workTypeId, label: editing.workTypeLabel }
     : null;
 
-  const selectedOption = sacramentOptions.find(option => option.item.id === form.sacramentItemId);
-  const keptSacrament = !selectedOption && editing?.sacrament?.itemId === form.sacramentItemId ? editing.sacrament : undefined;
-  const unit = selectedOption ? sacramentUnit(selectedOption.item) : keptSacrament?.unit ?? 'L';
-  const quantity = parseDecimal(form.sacramentQuantity);
-  const exceedsBalance = selectedOption && quantity !== null
-    && quantity > availableForWork(selectedOption, editing ?? undefined) + 1e-9;
+  const setRow = (index: number, row: WorkFormState['sacraments'][number]) =>
+    setField('sacraments', form.sacraments.map((other, position) => (position === index ? row : other)));
+  const keptRows = form.sacraments.map(row => keptSacrament(row.itemId, sacramentOptions, editing));
 
   return (
     <form
@@ -399,46 +401,88 @@ export function WorkRecordForm({
       </FormSection>
 
       <FormSection title={copy.sectionDaime}>
-        {form.churchId && !sacramentLoading && sacramentOptions.length === 0 && !keptSacrament ? (
+        {form.churchId && !sacramentLoading && sacramentOptions.length === 0 && !keptRows.some(Boolean) ? (
           <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">{copy.noLinkedStock}</p>
         ) : null}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div className="sm:col-span-2">
-            <label className={labelCls()} htmlFor="work-batch">{copy.sacramentItem}</label>
-            <select
-              id="work-batch"
-              className={inputCls(`w-full ${errorCls(has('sacramentItem'))}`)}
-              value={form.sacramentItemId}
-              disabled={!form.churchId}
-              onChange={event => setField('sacramentItemId', event.target.value)}
-            >
-              <option value="">{sacramentLoading ? copy.loading : copy.selectBatch}</option>
-              {keptSacrament ? (
-                <option value={keptSacrament.itemId}>{formatIsoDatesInText(keptSacrament.itemLabel, locale) || keptSacrament.itemId}</option>
-              ) : null}
-              {sacramentOptions.map(option => (
-                <option key={option.item.id} value={option.item.id}>
-                  {formatIsoDatesInText(sacramentItemLabel(option.item, option.stock), locale)} — {copy.balance} {formatQuantity(availableForWork(option, editing ?? undefined), sacramentUnit(option.item))}
-                </option>
-              ))}
-            </select>
-            <FieldError copy={copy} errors={errors} keys={['sacramentItem']} />
-          </div>
-          <div>
-            <label className={labelCls()} htmlFor="work-quantity">{copy.quantity} ({unit})</label>
-            <input
-              id="work-quantity"
-              type="text"
-              inputMode="decimal"
-              placeholder="0,50"
-              className={inputCls(`w-full ${errorCls(has('sacramentQuantity'))}`)}
-              value={form.sacramentQuantity}
-              onChange={event => setField('sacramentQuantity', event.target.value)}
-            />
-            <FieldError copy={copy} errors={errors} keys={['sacramentQuantity']} />
-          </div>
-        </div>
-        {exceedsBalance ? <p className="text-xs text-amber-700">{copy.aboveBalance}</p> : null}
+        <p className="text-xs text-slate-500">{copy.sacramentsHint}</p>
+        {form.sacraments.map((row, index) => {
+          const options = sacramentRowOptions(sacramentOptions, form.sacraments, index);
+          const selected = sacramentOptions.find(option => option.item.id === row.itemId);
+          const kept = keptRows[index];
+          const unit = selected ? sacramentUnit(selected.item) : kept?.unit ?? 'L';
+          const quantity = parseDecimal(row.quantity);
+          const exceedsBalance = selected && quantity !== null
+            && quantity > availableForWork(selected, editing ?? undefined) + 1e-9;
+          const stocks = [...new Map(options.map(option => [option.stock.id, option.stock])).values()];
+          const batchId = index === 0 ? 'work-batch' : `work-batch-${index + 1}`;
+          const quantityId = index === 0 ? 'work-quantity' : `work-quantity-${index + 1}`;
+          return (
+            <div key={index} className={form.sacraments.length > 1 ? 'rounded-lg border border-slate-200 p-3' : ''}>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto] sm:items-start">
+                <div>
+                  <label className={labelCls()} htmlFor={batchId}>{copy.sacramentItem}</label>
+                  <select
+                    id={batchId}
+                    className={inputCls(`w-full ${errorCls(has('sacramentItem') && !row.itemId)}`)}
+                    value={row.itemId}
+                    disabled={!form.churchId}
+                    onChange={event => setRow(index, { ...row, itemId: event.target.value })}
+                  >
+                    <option value="">{sacramentLoading ? copy.loading : copy.selectBatch}</option>
+                    {kept ? (
+                      <option value={kept.itemId}>{formatIsoDatesInText(kept.itemLabel, locale) || kept.itemId}</option>
+                    ) : null}
+                    {/* Grouped by stock: each batch is drawn from its own stock. */}
+                    {stocks.map(stock => (
+                      <optgroup key={stock.id} label={stock.name}>
+                        {options.filter(option => option.stock.id === stock.id).map(option => (
+                          <option key={option.item.id} value={option.item.id}>
+                            {formatIsoDatesInText(sacramentItemLabel(option.item, option.stock), locale)} — {copy.balance} {formatQuantity(availableForWork(option, editing ?? undefined), sacramentUnit(option.item))}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                  </select>
+                  {!row.itemId ? <FieldError copy={copy} errors={errors} keys={['sacramentItem']} /> : null}
+                </div>
+                <div>
+                  <label className={labelCls()} htmlFor={quantityId}>{copy.quantity} ({unit})</label>
+                  <input
+                    id={quantityId}
+                    type="text"
+                    inputMode="decimal"
+                    placeholder="0,50"
+                    className={inputCls(`w-full ${errorCls(has('sacramentQuantity') && !(quantity !== null && quantity > 0))}`)}
+                    value={row.quantity}
+                    onChange={event => setRow(index, { ...row, quantity: event.target.value })}
+                  />
+                  {!(quantity !== null && quantity > 0) ? <FieldError copy={copy} errors={errors} keys={['sacramentQuantity']} /> : null}
+                </div>
+                {form.sacraments.length > 1 ? (
+                  <button
+                    type="button"
+                    onClick={() => setField('sacraments', removeSacramentRow(form.sacraments, index))}
+                    className="self-end rounded-full border border-red-100 px-3 py-1.5 text-xs text-red-500 hover:bg-red-50"
+                  >
+                    {copy.removeSacrament}
+                  </button>
+                ) : null}
+              </div>
+              {exceedsBalance ? <p className="mt-1 text-xs text-amber-700">{copy.aboveBalance}</p> : null}
+            </div>
+          );
+        })}
+        {canAddSacramentRow(form.sacraments)
+          && sacramentRowOptions(sacramentOptions, form.sacraments, -1).length > 0 ? (
+          <button
+            type="button"
+            disabled={!form.churchId}
+            onClick={() => setField('sacraments', addSacramentRow(form.sacraments))}
+            className="rounded-full border border-slate-200 px-3 py-1.5 text-xs text-[color:var(--brand-blue-deep)] hover:bg-slate-50 disabled:opacity-50"
+          >
+            + {copy.addSacrament}
+          </button>
+        ) : null}
       </FormSection>
 
       <FormSection title={copy.sectionContributions}>
@@ -633,9 +677,11 @@ export function WorkRecordList({
                     />
                     <Figure
                       label={copy.sacramentItem}
-                      value={work.sacrament ? (
-                        <span title={formatIsoDatesInText(work.sacrament.itemLabel, locale)}>{formatQuantity(work.sacrament.quantity, work.sacrament.unit)}</span>
-                      ) : '—'}
+                      value={work.sacraments.length ? work.sacraments.map((entry, index) => (
+                        <span key={entry.itemId} title={formatIsoDatesInText(entry.itemLabel, locale)}>
+                          {index > 0 ? ' + ' : ''}{formatQuantity(entry.quantity, entry.unit)}
+                        </span>
+                      )) : '—'}
                     />
                     <Figure label={copy.contributionsCollected} value={formatEuro(work.contributions.collected, numberLocale)} />
                     <Figure
@@ -654,9 +700,9 @@ export function WorkRecordList({
                       )}
                     />
                   </div>
-                  {work.sacrament?.itemLabel ? (
-                    <p className="mt-1 truncate text-xs text-slate-400">{formatIsoDatesInText(work.sacrament.itemLabel, locale)}</p>
-                  ) : null}
+                  {work.sacraments.filter(entry => entry.itemLabel).map(entry => (
+                    <p key={entry.itemId} className="mt-1 truncate text-xs text-slate-400">{formatIsoDatesInText(entry.itemLabel, locale)}</p>
+                  ))}
 
                   <div className="mt-3 flex flex-wrap items-center gap-2">
                     <button

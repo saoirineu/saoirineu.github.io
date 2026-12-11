@@ -779,6 +779,83 @@ describe('guard — work records are church-scoped', () => {
     );
   });
 
+  describe('several types of Sacrament in one work', () => {
+    const one = { stockId: 'stock-1', itemId: 'item-1', quantity: 0.5, unit: 'L' };
+    const gel = { stockId: 'stock-1', itemId: 'item-gel', quantity: 0.2, unit: 'kg' };
+    const shared = { stockId: 'stock-shared', itemId: 'item-shared', quantity: 0.3, unit: 'L' };
+    const third = { stockId: 'stock-3', itemId: 'item-3', quantity: 0.4, unit: 'L' };
+    // workFixture carries the single `sacrament` of older records: these use the list instead.
+    const listRecord = (rows: unknown, extra: Record<string, unknown> = {}, who: { uid: string } = MANAGER) => {
+      const fixture: Record<string, unknown> = workFixture();
+      delete fixture.sacrament;
+      return { ...fixture, sacraments: rows, ...extra, ...created(who) };
+    };
+
+    beforeEach(async () => {
+      await testEnv.withSecurityRulesDisabled(async context => {
+        const db = context.firestore();
+        await setDoc(doc(db, 'sacramentStocks', 'stock-3'), { name: 'Roma', churchIds: ['church-1'] });
+        await setDoc(doc(db, 'sacramentItems', 'item-3'), { stockId: 'stock-3', degree: '5', form: 'liquid' });
+      });
+    });
+
+    it('[guard] a manager can book two batches, each from a stock of the church', async () => {
+      await assertSucceeds(setDoc(doc(as(MANAGER), 'trabalhos', 'one'), listRecord([one])));
+      await assertSucceeds(setDoc(doc(as(MANAGER), 'trabalhos', 'liquid-and-gel'), listRecord([one, gel])));
+      await assertSucceeds(setDoc(doc(as(MANAGER), 'trabalhos', 'two-stocks'), listRecord([shared, third])));
+    });
+
+    // A new record with two batches from two stocks is the costliest work save; admins pay
+    // the most for it. These fail with "maximum of 1000 expressions" if the rules outgrow it.
+    it('[guard] two batches from two stocks stay within the rules budget for every role', async () => {
+      await assertSucceeds(setDoc(doc(as(MANAGER), 'trabalhos', 'by-manager'), listRecord([one, shared])));
+      await assertSucceeds(setDoc(doc(as(ADMIN), 'trabalhos', 'by-admin'), listRecord([one, shared], {}, ADMIN)));
+      await assertSucceeds(setDoc(doc(as(SUPERADMIN), 'trabalhos', 'by-superadmin'), listRecord([one, shared], {}, SUPERADMIN)));
+    });
+
+    it('[guard] no third batch, no empty list, no batch named twice', async () => {
+      await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), listRecord([one, gel, shared])));
+      await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), listRecord([])));
+      await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), listRecord([one, { ...one, quantity: 0.1 }])));
+    });
+
+    it('[guard] every batch is checked, not only the first', async () => {
+      await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), listRecord([one, { stockId: 'stock-2', itemId: 'item-2', quantity: 1, unit: 'L' }])));
+      await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), listRecord([one, { ...gel, unit: 'L' }])));
+      await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), listRecord([one, { ...third, quantity: 0 }])));
+      await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), listRecord([one, { ...shared, stockId: 'stock-1' }])));
+      await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), listRecord([one, { ...third, note: 'x' }])));
+      await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), listRecord([one, { ...third, itemLabel: 'x'.repeat(301) }])));
+    });
+
+    it('[guard] a record holds the list or the single batch, never both', async () => {
+      await assertFails(
+        setDoc(doc(as(MANAGER), 'trabalhos', 'new'), listRecord([gel], { sacrament: one }))
+      );
+    });
+
+    it('[guard] an older record moves its batch into the list, even from a stock since unlinked', async () => {
+      const legacy = workFixture().sacrament;
+      await testEnv.withSecurityRulesDisabled(async context => {
+        await updateDoc(doc(context.firestore(), 'sacramentStocks', 'stock-1'), { churchIds: deleteField() });
+      });
+      const ref = doc(as(MANAGER), 'trabalhos', 'work-pre');
+      await assertFails(
+        updateDoc(ref, { sacraments: [{ ...legacy, quantity: 2 }], sacrament: deleteField(), ...edited(MANAGER) })
+      );
+      await assertSucceeds(updateDoc(ref, { sacraments: [legacy], sacrament: deleteField(), ...edited(MANAGER) }));
+      // Saved as a list, it can be saved again unchanged.
+      await assertSucceeds(updateDoc(ref, { sacraments: [legacy], hymnalText: 'O Cruzeiro', ...edited(MANAGER) }));
+    });
+
+    it('[guard] a manager can add a batch to a record and change it later', async () => {
+      const ref = doc(as(MANAGER), 'trabalhos', 'work-pre');
+      await assertSucceeds(updateDoc(ref, { sacraments: [one, gel], sacrament: deleteField(), ...edited(MANAGER) }));
+      await assertSucceeds(updateDoc(ref, { sacraments: [gel], ...edited(MANAGER) }));
+      await assertFails(updateDoc(ref, { sacraments: [gel, { stockId: 'stock-2', itemId: 'item-2', quantity: 1, unit: 'L' }], ...edited(MANAGER) }));
+    });
+  });
+
   it('[guard] a manager cannot move a record to another church or reassign its author', async () => {
     await assertFails(updateDoc(doc(as(MANAGER), 'trabalhos', 'work-pre'), { churchId: 'church-2', ...edited(MANAGER) }));
     await assertFails(updateDoc(doc(as(MANAGER), 'trabalhos', 'work-pre'), { createdBy: BOB.uid, ...edited(MANAGER) }));

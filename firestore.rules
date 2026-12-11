@@ -1,6 +1,12 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function hasStoredRoleIn(roles) {
+      let path = /databases/$(database)/documents/users/$(request.auth.uid);
+      let user = exists(path) ? get(path).data : {};
+      return user.get('systemRole', '') in roles || user.get('systemRoles', []).hasAny(roles);
+    }
+
     function hasStoredRole(role) {
       return isSignedIn()
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
@@ -22,12 +28,13 @@ service cloud.firestore {
       return request.auth != null && request.auth.token.get('email_verified', false) == true;
     }
 
+    // One read of the user's document for both roles: requests near the 1000-expression
+    // limit (work records) cannot afford two.
     function isAdmin() {
       return isSignedIn() && (
         request.auth.token.get('admin', false) == true
         || request.auth.token.get('role', '') in ['admin', 'superadmin']
-        || hasStoredRole('admin')
-        || hasStoredRole('superadmin')
+        || hasStoredRoleIn(['admin', 'superadmin'])
       );
     }
 
@@ -273,7 +280,7 @@ service cloud.firestore {
       let data = request.resource.data;
       return data.keys().hasOnly([
           'churchId', 'churchName', 'date', 'workTypeId', 'workTypeLabel', 'workTypeOther', 'officialCalendar',
-          'venueText', 'hymnalText', 'attendees', 'sacrament', 'contributions', 'icefluQuota',
+          'venueText', 'hymnalText', 'attendees', 'sacrament', 'sacraments', 'contributions', 'icefluQuota',
           'reviewStatus', 'reviewedAt', 'reviewedBy', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
         ])
         && data.churchId is string && data.churchId.size() > 0 && data.churchId.size() <= 128
@@ -311,27 +318,42 @@ service cloud.firestore {
           && (wasReviewed || (data.reviewedBy == request.auth.uid && data.reviewedAt == request.time)));
     }
 
-    // The Daime must come from a stock linked to the work's church (a stock can serve
-    // several churches). Checked only when
-    // the Daime changes, so unlinking a stock later does not lock its old records.
+    // One batch of Daime a work used: it must come from a stock linked to the work's
+    // church (a stock can serve several churches), in the unit of the batch's form.
+    // Each field is read once: every batch costs about 120 of a request's 1000 expressions.
+    function isValidWorkSacrament(entry, churchId) {
+      let item = get(/databases/$(database)/documents/sacramentItems/$(entry.itemId)).data;
+      let label = entry.get('itemLabel', '');
+      let quantity = entry.quantity;
+      return entry.keys().hasOnly(['stockId', 'itemId', 'itemLabel', 'quantity', 'unit'])
+        && label is string && label.size() <= 300
+        && (quantity is int || quantity is float) && quantity > 0 && quantity <= 1000
+        && item.stockId == entry.stockId
+        && (item.get('form', 'liquid') == 'gel') == (entry.unit == 'kg')
+        && entry.unit in ['L', 'kg']
+        && get(/databases/$(database)/documents/sacramentStocks/$(entry.stockId)).data.get('churchIds', []).hasAny([churchId]);
+    }
+
+    // The Daime a work used: since 2026-12-11 `sacraments`, a list of one or two batches;
+    // before, a single `sacrament`, which older records keep. Two is the most the record's
+    // checks leave room for, in expressions (see match /trabalhos) and in document reads
+    // (each batch reads two of the ten a write may read). Checked only when the Daime
+    // changes, so unlinking a stock later does not lock old records, including when an old
+    // record's single batch is saved again as a one-row list.
     function hasValidWorkSacrament() {
       let data = request.resource.data;
-      return !data.keys().hasAny(['sacrament'])
-        || (resource != null && resource.data.get('sacrament', null) == data.sacrament)
-        || (data.sacrament is map
-          && data.sacrament.keys().hasOnly(['stockId', 'itemId', 'itemLabel', 'quantity', 'unit'])
-          && data.sacrament.stockId is string
-          && data.sacrament.itemId is string
-          && data.sacrament.get('itemLabel', '') is string
-          && data.sacrament.get('itemLabel', '').size() <= 300
-          && (data.sacrament.quantity is int || data.sacrament.quantity is float)
-          && data.sacrament.quantity > 0
-          && data.sacrament.quantity <= 1000
-          && data.sacrament.unit in ['L', 'kg']
-          && get(/databases/$(database)/documents/sacramentItems/$(data.sacrament.itemId)).data.stockId == data.sacrament.stockId
-          && (get(/databases/$(database)/documents/sacramentItems/$(data.sacrament.itemId)).data.get('form', 'liquid') == 'gel')
-            == (data.sacrament.unit == 'kg')
-          && get(/databases/$(database)/documents/sacramentStocks/$(data.sacrament.stockId)).data.get('churchIds', []).hasAny([data.churchId]));
+      let before = resource == null ? {} : resource.data;
+      let rows = data.get('sacraments', null);
+      return !data.keys().hasAll(['sacrament', 'sacraments'])
+        && (!data.keys().hasAny(['sacrament'])
+          || before.get('sacrament', null) == data.sacrament
+          || isValidWorkSacrament(data.sacrament, data.churchId))
+        && (!data.keys().hasAny(['sacraments'])
+          || before.get('sacraments', null) == rows
+          || (before.get('sacrament', null) != null && rows == [before.sacrament])
+          || (rows is list && rows.size() >= 1 && rows.size() <= 2
+            && isValidWorkSacrament(rows[0], data.churchId)
+            && (rows.size() < 2 || (isValidWorkSacrament(rows[1], data.churchId) && rows[1].itemId != rows[0].itemId))));
     }
 
     // A donation sent to ICEFLU Brazil. The receipt (bank statement for a transfer,
@@ -651,17 +673,20 @@ service cloud.firestore {
     // their own churches' records, admins see all. Records start pre-approved; only
     // an admin marks one reviewed, and a manager's edit sends it back for review.
     // The Daime movement they imply is booked by onWorkSacramentChange.
+    // A save with two batches of Daime comes close to the 1000 expressions a request may
+    // evaluate (about 850 for a manager, 900 for an admin, measured 2026-12-11): managers,
+    // who file most records, are checked before the costlier admin check.
     match /trabalhos/{id} {
       allow read: if isAdmin() || managesChurch(resource.data.churchId);
       allow create: if hasValidWorkRecord()
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.createdAt == request.time
-        && (isAdmin()
-          || (managesChurch(request.resource.data.churchId) && request.resource.data.reviewStatus == 'pre-approved'));
+        && ((managesChurch(request.resource.data.churchId) && request.resource.data.reviewStatus == 'pre-approved')
+          || isAdmin());
       allow update: if hasValidWorkRecord()
         && recordAuthorshipUnchanged()
-        && (isAdmin()
-          || (managesChurch(resource.data.churchId) && request.resource.data.reviewStatus == 'pre-approved'));
+        && ((managesChurch(resource.data.churchId) && request.resource.data.reviewStatus == 'pre-approved')
+          || isAdmin());
       allow delete: if isAdmin()
         || (managesChurch(resource.data.churchId) && resource.data.get('reviewStatus', '') == 'pre-approved');
     }

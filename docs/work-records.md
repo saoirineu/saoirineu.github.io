@@ -32,8 +32,8 @@ behaviour, design decisions, and limits.
 | totale partecipanti | `attendees.total` | whole number |
 | totale fardati → membri ICEFLU | `attendees.initiated` | whole number, ≤ total; relabelled, see below |
 | totale bianchi → visitatori (calcolato) | — | shown as total − membri ICEFLU, **not stored** |
-| daime usato (collegato allo stock) | `sacrament.stockId`, `sacrament.itemId` | a batch from a stock linked to the church; required |
-| quantità di daime | `sacrament.quantity`, `sacrament.unit` | litres, or kg for gel batches |
+| daime usato (collegato allo stock) | `sacraments[].stockId`, `sacraments[].itemId` | one or two batches, each from a stock linked to the church; at least one required (decision 19) |
+| quantità di daime | `sacraments[].quantity`, `sacraments[].unit` | per batch: litres, or kg for gel batches |
 | totale contributi raccolti | `contributions.collected` | EUR |
 | quota per ICEFLU Brasile (incluso feitio) | — | entered by hand until the 2026-10-20 changes; now worked out (below) |
 
@@ -169,6 +169,25 @@ From the requester's note on church categories and ICEFLU Brazil quotas (2026-12
     the earlier computation (decisions 11–12) and are left out of the outstanding amounts shown
     on Donations (see [iceflu-donations.md](iceflu-donations.md)).
 
+### Several types of Sacrament in one work (2026-12-11, second note)
+
+> Il campo «Daime usato» deve permettere di inserire più tipi di Sacramento, indicando per
+> ciascuno la quantità utilizzata e la scorta di provenienza. Al salvataggio, il portale deve
+> scalare ogni quantità dalla scorta corrispondente.
+
+19. **Up to two batches per work**, each with its own quantity, from any stock linked to the
+    church (liquid and gel, two degrees, or two stocks). Each batch gets its own exit movement
+    (see *Daime deduction*). The limit comes from the security rules: a write may evaluate at
+    most 1000 expressions, and a new record already takes about 610 for a manager and 660 for
+    an admin before its Daime is checked. Each batch adds about 120 (it reads its batch and
+    its stock). With two batches from two stocks, 150 expressions are left for a manager and
+    98 for an admin (measured on the emulator on 2026-12-11; the rules suite fails if a change
+    overflows it). A third batch does not fit. Allowing more would mean moving the batches
+    into documents of their own, each checked by its own write.
+20. **Records saved before keep their single `sacrament`.** The app reads it as a one-batch list
+    and saves it as `sacraments` the next time the record is saved. A batch saved again unchanged
+    passes the rules even if its stock has since been unlinked from the church, as before.
+
 ## How it works
 
 ### Collections
@@ -180,7 +199,7 @@ From the requester's note on church categories and ICEFLU Brazil quotas (2026-12
 | `catalogs/workTypes` | admins | the work-type menu |
 | `catalogs/icefluQuota` | admins | the ICEFLU Brazil share and minimums per church category, and the transport refund rates |
 | `sacramentStocks/{id}.churchIds` | custodians | the churches a stock serves |
-| `sacramentTransactions/work-{workId}` | the `onWorkSacramentChange` Cloud Function | the Daime exit for a record |
+| `sacramentTransactions/work-{workId}`, `work-{workId}-2` | the `onWorkSacramentChange` Cloud Function | the Daime exits for a record, one per batch |
 
 The collection keeps its Portuguese name `trabalhos`, as recorded in
 [VOCABULARY.md](../VOCABULARY.md). It previously held a dev-only prototype with a different
@@ -212,25 +231,32 @@ enforce, for any writer:
 - a new record carries the ICEFLU rates in force (50% / €20 / €25 while `catalogs/icefluQuota`
   does not exist), and nobody can change them afterwards, admins included, except for the
   one-time upgrade of a pre-December-2026 record described in decision 12;
-- the batch belongs to the named stock, that stock is linked to the record's church, and the
-  unit matches the batch (`kg` for gel, `L` otherwise). This check runs only when the Daime
-  fields change, so unlinking a stock later does not lock existing records;
+- one or two different batches; each belongs to the named stock, that stock is linked to the
+  record's church, and the unit matches the batch (`kg` for gel, `L` otherwise). This check
+  runs only when the Daime fields change, so unlinking a stock later does not lock existing
+  records. The rules check managers before admins, to keep this within their budget
+  (decision 19);
 - a `reviewed` status can only be stamped by the admin giving it.
 
 The rules suite in [tests/rules/firestore.test.ts](../tests/rules/firestore.test.ts)
-("work records are church-scoped", 26 tests) encodes all of the above.
+("work records are church-scoped", 42 tests) encodes all of the above.
 
 ### Daime deduction
 
 Managers are not allowed to write to `sacramentTransactions`; that ledger stays
 custodian-only (no client may write a work's movement, custodians included). Instead, [`onWorkSacramentChange`](../functions/src/index.ts) runs on every
-write to `trabalhos/{workId}` and keeps exactly one movement at
-`sacramentTransactions/work-{workId}`:
+write to `trabalhos/{workId}` and keeps one exit movement per batch, at an id given by the
+batch's position: `sacramentTransactions/work-{workId}` for the first (the id single-batch
+records always had), `work-{workId}-2` for the second:
 
-- record created with Daime → exit movement created;
-- Daime quantity, batch, date, work type or church name changed → movement rewritten;
-- record deleted → movement deleted;
-- other edits (review status, hymnal, contributions…) → nothing written.
+- record created with Daime → one exit movement per batch;
+- a batch's quantity or the batch itself, or the record's date, work type or church name
+  changed → those movements rewritten (one transaction for all of them);
+- a batch added or removed → its movement written or deleted; removing the first of two moves
+  the second into the first id;
+- record deleted → its movements deleted;
+- other edits (review status, hymnal, contributions…), or an old single batch saved again as
+  a one-batch list → nothing written.
 
 The derivation is pure and unit-tested in
 [functions/src/workSacrament.ts](../functions/src/workSacrament.ts). The movement carries
@@ -298,6 +324,13 @@ Then, in the app:
    Tipo di scorta*). Transfers carry a transport refund only between stocks marked so.
 3. Optionally review *Lavori → Quote e rimborsi* and press save, which also replaces a catalog
    saved in the earlier shape.
+
+For several batches per work and the transfer email (second note of 2026-12-11), deploy in this
+order: first the Cloud Functions (`make deploy-functions`), then the Firestore rules and the
+frontend together. The old `onWorkSacramentChange` does not read `sacraments`: run against a
+record saved by the new form, it would delete the record's movement and book nothing. The new
+function reads both shapes, and the new rules still accept a single `sacrament` from a browser
+on the old page. Nothing needs migrating.
 
 ## Limitations
 
@@ -380,8 +413,8 @@ Then, in the app:
 
 ### Testing
 
-- Covered: rules (26 emulator tests), the ledger derivation (7), form helpers, the ICEFLU quota
-  and the work-type catalogue (31).
+- Covered: rules (42 emulator tests), the ledger derivation (12), form helpers, the ICEFLU quota
+  and the work-type catalogue (45).
 - Not covered: React components, the Cloud Function against a real Firestore, and an
   end-to-end run against Firebase. The UI was checked visually at desktop and phone widths with
   sample data only.

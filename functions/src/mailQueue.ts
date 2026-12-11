@@ -15,7 +15,8 @@ export type MailKind =
   | 'leader-review'
   | 'leader-self-nominated'
   | 'applicant-outcome'
-  | 'payment-review';
+  | 'payment-review'
+  | 'transfer-confirmation';
 
 /**
  * Condition re-checked before every attempt, so a late email never contradicts the

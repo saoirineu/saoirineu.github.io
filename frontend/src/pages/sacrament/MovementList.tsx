@@ -106,6 +106,16 @@ function RefundLine({ copy, refund, locale }: { copy: Copy; refund: TransportRei
 
 // ─── form fields ──────────────────────────────────────────────────────────────
 
+/** Who onSacramentTransferEntry will email about a new European-to-local transfer. */
+function TransferMailLine({ copy, church }: { copy: Copy; church?: ChurchInfo }) {
+  const email = church?.leaderEmail?.trim();
+  return email ? (
+    <p>{copy.transferMailTo} <span className="font-medium break-all">{email}</span></p>
+  ) : (
+    <p className="font-medium text-red-700">{copy.transferMailMissing}</p>
+  );
+}
+
 type MovementFieldsFormProps = {
   copy: Copy;
   draft: MovementDraft;
@@ -227,6 +237,7 @@ function MovementFieldsForm({ copy, draft, churches, setDraft, unit, destination
                 </>
               )}
               {refund.refund && <p><RefundLine copy={copy} refund={refund.refund} locale={locale} /></p>}
+              {refund.refund && <TransferMailLine copy={copy} church={churches.find(church => church.id === refund.refund?.churchId)} />}
             </div>
           )}
           {refund?.refund && fixedDestination !== undefined && (
