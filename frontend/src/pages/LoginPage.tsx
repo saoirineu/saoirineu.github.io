@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { useLocation, useNavigate } from 'react-router-dom';
 
 import { BrandMark } from '../components/BrandMark';
-import { portalDescriptorByLocale, portalName } from '../lib/portalName';
+import { portalDescriptorLinesByLocale, portalName } from '../lib/portalName';
 import { siteLocaleOptions } from '../lib/siteLocale';
 import { useAuth } from '../providers/useAuth';
 import { useSiteLocale } from '../providers/useSiteLocale';
@@ -555,7 +555,11 @@ export function LoginPage() {
         <div className="mb-6 text-center">
           <BrandMark className="mx-auto mb-4 h-16 w-16" decorative />
           <h1 className="text-2xl font-bold tracking-tight text-[color:var(--brand-ink)]">{portalName}</h1>
-          <p className="mt-2 text-sm font-medium text-[color:rgba(36,54,77,0.72)]">{portalDescriptorByLocale[locale]}</p>
+          <p className="mt-2 text-sm font-medium text-[color:rgba(36,54,77,0.72)]">
+            {portalDescriptorLinesByLocale[locale][0]}
+            <br />
+            {portalDescriptorLinesByLocale[locale][1]}
+          </p>
         </div>
 
         <form className="space-y-4" onSubmit={handleEmail}>
