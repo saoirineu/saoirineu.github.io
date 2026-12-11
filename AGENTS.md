@@ -62,3 +62,4 @@ Agents working here should optimize for small, verified changes and preserve use
 
 - Update this file when commands, architectural boundaries, or sensitive areas change.
 - Prefer linking `docs/arquitetura-frontend.md`, `docs/firestore-schema.md`, and `docs/agentes-e-customizacoes.md` instead of copying their content here.
+- Planned, not started (2026-12-12): an activity log with undo ([docs/activity-log-design.md](docs/activity-log-design.md)) and superadmin "view as" testing ([docs/view-as-design.md](docs/view-as-design.md)). Start from those designs and their safeguards.
