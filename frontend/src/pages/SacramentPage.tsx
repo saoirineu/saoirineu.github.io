@@ -52,7 +52,7 @@ export default function SacramentPage() {
         notes: stockForm.notes.trim(),
         churchIds: stockForm.churchIds,
         churchNames: linkedChurchNames(stockForm.churchIds, churches),
-        scope: stockForm.scope || undefined,
+        scope: stockForm.scope,
       });
     },
     onSuccess: async () => {

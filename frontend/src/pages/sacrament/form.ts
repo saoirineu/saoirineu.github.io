@@ -158,15 +158,15 @@ export type SetItemField = <K extends keyof ItemFormState>(key: K, value: ItemFo
 
 // ─── stock form ────────────────────────────────────────────────────────────────
 
-export type StockFormState = { name: string; location: string; notes: string; churchIds: string[]; scope: StockScope | '' };
-export const initialStockForm: StockFormState = { name: '', location: '', notes: '', churchIds: [], scope: '' };
+export type StockFormState = { name: string; location: string; notes: string; churchIds: string[]; scope: StockScope };
+export const initialStockForm: StockFormState = { name: '', location: '', notes: '', churchIds: [], scope: 'local' };
 
 export function stockScopeLabel(copy: Copy, scope: StockScope) {
   return scope === 'european' ? copy.scopeEuropean : copy.scopeLocal;
 }
 
 export function stockToStockForm(stock: SacramentStock): StockFormState {
-  return { name: stock.name, location: stock.location ?? '', notes: stock.notes ?? '', churchIds: stock.churchIds ?? [], scope: stock.scope ?? '' };
+  return { name: stock.name, location: stock.location ?? '', notes: stock.notes ?? '', churchIds: stock.churchIds ?? [], scope: stock.scope };
 }
 
 /** Church options for linking a stock, with city/country to tell same-named churches apart. */

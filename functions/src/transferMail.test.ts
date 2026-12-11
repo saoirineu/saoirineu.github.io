@@ -12,6 +12,11 @@ test('a transfer from a European stock to a local one tells the church charged f
   assert.deepEqual(planTransferConfirmation({ entry, exit, sourceStock: madrid, destinationStock: swiss }), { send: true, churchId: 'church-zurich' });
 });
 
+test('a stock saved without a scope is local, as the portal reads it', () => {
+  const { scope: _scope, ...unscoped } = swiss;
+  assert.deepEqual(planTransferConfirmation({ entry, exit, sourceStock: madrid, destinationStock: unscoped }), { send: true, churchId: 'church-zurich' });
+});
+
 test('without a refund on record, the destination stock\'s only church is told', () => {
   const plan = (churchIds: string[]) => planTransferConfirmation({ entry, exit: { type: 'exit' }, sourceStock: madrid, destinationStock: { ...swiss, churchIds } });
   assert.deepEqual(plan(['church-bern']), { send: true, churchId: 'church-bern' });

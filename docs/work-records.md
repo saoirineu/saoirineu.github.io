@@ -320,8 +320,10 @@ and donation reasons the new rules refuse, and the new form writes fields the ol
 Then, in the app:
 
 1. In *Chiese*, set each church's category; until then it follows its line (decision 16).
-2. On the Sacrament page, mark the European stock(s) and the local ones (*Modifica scorta →
-   Tipo di scorta*). Transfers carry a transport refund only between stocks marked so.
+2. On the Sacrament page, mark the European stock(s) (*Modifica scorta → Tipo di scorta*).
+   Every other stock is local: since the second 2026-12-11 note a stock is one or the other,
+   and one saved without a scope counts as local. Transfers from a European stock to a local
+   one carry a transport refund.
 3. Optionally review *Lavori → Quote e rimborsi* and press save, which also replaces a catalog
    saved in the earlier shape.
 

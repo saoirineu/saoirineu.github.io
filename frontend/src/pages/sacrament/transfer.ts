@@ -20,7 +20,7 @@ export type DestinationChoice =
   | { kind: 'none' }
   | { kind: 'stock'; stockId: string; stockName: string }
   /** A stock to create, linked to the churches it will serve, like one made with "New stock". */
-  | { kind: 'new'; name: string; location?: string; scope?: StockScope; churchIds: string[]; churchNames: string[] };
+  | { kind: 'new'; name: string; location?: string; scope: StockScope; churchIds: string[]; churchNames: string[] };
 
 /** The stocks an exit can go to: every stock but its own, with the churches each serves. */
 export function destinationStockOptions(stocks: SacramentStock[], sourceStockId: string) {
@@ -36,14 +36,14 @@ export function destinationStockOptions(stocks: SacramentStock[], sourceStockId:
 export function destinationChoice(
   value: string,
   stocks: SacramentStock[],
-  newStock: { name: string; location: string; scope?: StockScope | ''; churchIds: string[]; churchNames: string[] },
+  newStock: { name: string; location: string; scope: StockScope; churchIds: string[]; churchNames: string[] },
 ): DestinationChoice {
   if (value === NEW_STOCK_VALUE) {
     return {
       kind: 'new',
       name: newStock.name.trim(),
       location: newStock.location.trim() || undefined,
-      scope: newStock.scope || undefined,
+      scope: newStock.scope,
       churchIds: newStock.churchIds,
       churchNames: newStock.churchNames,
     };
@@ -79,6 +79,20 @@ export function refundChurches(
 /** The church charged: the one picked, or the only one the destination serves. */
 export function chargedChurch(candidates: ChurchRef[], pickedId: string): ChurchRef | undefined {
   return candidates.find(church => church.id === pickedId) ?? (candidates.length === 1 ? candidates[0] : undefined);
+}
+
+/**
+ * The church whose leader a transfer cannot tell: the one charged for the transport, when its
+ * record (Chiese) has no leader email. Only a transfer with a refund (European to local) sends
+ * a confirmation, so the others never have one missing.
+ */
+export function churchMissingLeaderEmail(
+  refund: TransportReimbursement | undefined,
+  churches: ChurchInfo[],
+): ChurchRef | undefined {
+  if (!refund) return undefined;
+  const church = churches.find(candidate => candidate.id === refund.churchId);
+  return church?.leaderEmail?.trim() ? undefined : { id: refund.churchId, name: church?.name ?? refund.churchName ?? refund.churchId };
 }
 
 /** The refund for a quantity of this batch, at the rates in force. */

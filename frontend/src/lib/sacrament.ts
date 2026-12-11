@@ -32,7 +32,17 @@ export type TransactionType = 'entry' | 'exit';
  * local stock serves, for the transport Stella Azzurra advanced.
  */
 export type StockScope = 'european' | 'local';
-export const STOCK_SCOPES: StockScope[] = ['european', 'local'];
+/** In the order the stock forms offer them: local, the default, first. */
+export const STOCK_SCOPES: StockScope[] = ['local', 'european'];
+
+/**
+ * Every stock is one or the other (requester's note, 2026-12-11): stocks saved before then
+ * without a scope, or with an unknown one, are local. The rules and onSacramentTransferEntry
+ * read a missing scope the same way.
+ */
+export function stockScopeOf(value: unknown): StockScope {
+  return value === 'european' ? 'european' : 'local';
+}
 
 /** The transport refund booked on a transfer's exit: quantity × the rate in force for its unit, in EUR. */
 export type TransportReimbursement = {
@@ -57,7 +67,8 @@ export type SacramentStock = {
   /** The churches this stock serves: their managers draw Daime from it when recording works. */
   churchIds?: string[];
   churchNames?: string[];
-  scope?: StockScope;
+  /** Missing on stocks saved before 2026-12-11: read as local (see stockScopeOf). */
+  scope: StockScope;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 };
@@ -126,7 +137,7 @@ function mapStock(id: string, value: unknown): SacramentStock {
     notes: asOptionalString(data.notes),
     churchIds: asStringArray(data.churchIds),
     churchNames: asStringArray(data.churchNames),
-    scope: STOCK_SCOPES.includes(data.scope as StockScope) ? (data.scope as StockScope) : undefined,
+    scope: stockScopeOf(data.scope),
     createdAt: asOptionalTimestamp(data.createdAt) ?? undefined,
     updatedAt: asOptionalTimestamp(data.updatedAt) ?? undefined,
   };
@@ -229,8 +240,6 @@ export async function updateStock(
     ...data,
     churchIds: unlink ? deleteField() : data.churchIds,
     churchNames: unlink ? deleteField() : data.churchNames,
-    // A scope given as undefined clears it; a missing key leaves it as it is.
-    scope: 'scope' in data ? (data.scope ?? deleteField()) : undefined,
     updatedAt: serverTimestamp(),
   }));
 }
@@ -385,7 +394,7 @@ export function newTransferIds() {
 
 export type TransferWrite = {
   /** A stock created for this transfer, in the same write. */
-  newStock?: { id: string; name: string; location?: string; scope?: StockScope; churchIds?: string[]; churchNames?: string[] };
+  newStock?: { id: string; name: string; location?: string; scope: StockScope; churchIds?: string[]; churchNames?: string[] };
   itemId: string;
   item: Omit<SacramentItem, 'id'>;
   exitId: string;

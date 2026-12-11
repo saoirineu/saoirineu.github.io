@@ -647,8 +647,7 @@ export function StockCard({ stock, stocks, churches, copy, uid, canEdit, onReque
         // [] unlinks every church; see updateStock.
         churchIds: stockEditForm.churchIds,
         churchNames: linkedChurchNames(stockEditForm.churchIds, churches),
-        // Left blank, the scope is cleared (see updateStock).
-        scope: stockEditForm.scope || undefined,
+        scope: stockEditForm.scope,
       }),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ['sacramentStocks'] });
@@ -715,11 +714,9 @@ export function StockCard({ stock, stocks, churches, copy, uid, canEdit, onReque
             <>
               <h2 className="text-base font-semibold text-[color:var(--brand-ink)]">
                 {stock.name}
-                {stock.scope ? (
-                  <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 align-middle text-xs font-medium text-slate-600">
-                    {stockScopeLabel(copy, stock.scope)}
-                  </span>
-                ) : null}
+                <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 align-middle text-xs font-medium text-slate-600">
+                  {stockScopeLabel(copy, stock.scope)}
+                </span>
               </h2>
               {stock.location && (
                 <p className="text-xs text-slate-500">{stock.location}</p>

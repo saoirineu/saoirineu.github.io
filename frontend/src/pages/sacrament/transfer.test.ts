@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_QUOTA_CATALOG } from '../../lib/icefluQuota';
-import { refundForQuantity, type SacramentItem, type SacramentStock } from '../../lib/sacrament';
+import { refundForQuantity, stockScopeOf, type SacramentItem, type SacramentStock } from '../../lib/sacrament';
 import {
   chargedChurch,
+  churchMissingLeaderEmail,
   destinationChoice,
   destinationStockOptions,
   exitDestinationLabel,
@@ -18,9 +19,9 @@ import {
 } from './transfer';
 
 const stocks: SacramentStock[] = [
-  { id: 's-milano', name: 'Milano', churchIds: ['c1', 'c2'], churchNames: ['Céu do Norte', 'Céu da Estrela'] },
-  { id: 's-roma', name: 'Roma', churchIds: ['c3'], churchNames: ['Céu da Lua'] },
-  { id: 's-torino', name: 'Torino' },
+  { id: 's-milano', name: 'Milano', churchIds: ['c1', 'c2'], churchNames: ['Céu do Norte', 'Céu da Estrela'], scope: 'local' },
+  { id: 's-roma', name: 'Roma', churchIds: ['c3'], churchNames: ['Céu da Lua'], scope: 'local' },
+  { id: 's-torino', name: 'Torino', scope: 'local' },
 ];
 
 const source: SacramentItem = {
@@ -48,13 +49,13 @@ describe('destinationStockOptions', () => {
 });
 
 describe('destinationChoice', () => {
-  const blank = { name: '', location: '', churchIds: [], churchNames: [] };
+  const blank = { name: '', location: '', scope: 'local' as const, churchIds: [], churchNames: [] };
 
   it('reads no destination, an existing stock, or a stock to create', () => {
     expect(destinationChoice('', stocks, blank)).toEqual({ kind: 'none' });
     expect(destinationChoice('s-milano', stocks, blank)).toEqual({ kind: 'stock', stockId: 's-milano', stockName: 'Milano' });
-    expect(destinationChoice(NEW_STOCK_VALUE, stocks, { name: ' Bologna ', location: ' ', churchIds: ['c9'], churchNames: ['Céu de Trieste'] })).toEqual({
-      kind: 'new', name: 'Bologna', location: undefined, churchIds: ['c9'], churchNames: ['Céu de Trieste'],
+    expect(destinationChoice(NEW_STOCK_VALUE, stocks, { name: ' Bologna ', location: ' ', scope: 'local', churchIds: ['c9'], churchNames: ['Céu de Trieste'] })).toEqual({
+      kind: 'new', name: 'Bologna', location: undefined, scope: 'local', churchIds: ['c9'], churchNames: ['Céu de Trieste'],
     });
   });
 
@@ -125,7 +126,7 @@ describe('the transport refund', () => {
   const europe: SacramentStock = { id: 's-europe', name: 'Europa', scope: 'european' };
   const all = [europe, { ...stocks[0], scope: 'local' as const }, { ...stocks[1], scope: 'european' as const }, stocks[2]];
   const churches = [{ id: 'c1', name: 'Céu do Norte (renamed)' }];
-  const to = (stockId: string) => destinationChoice(stockId, all, { name: '', location: '', churchIds: [], churchNames: [] });
+  const to = (stockId: string) => destinationChoice(stockId, all, { name: '', location: '', scope: 'local', churchIds: [], churchNames: [] });
 
   it('applies from a European stock to a local one, charging a church the destination serves', () => {
     expect(refundChurches(europe, to('s-milano'), all, churches)).toEqual([
@@ -134,9 +135,15 @@ describe('the transport refund', () => {
     ]);
   });
 
+  it('reads a stock saved without a scope, or with an unknown one, as local', () => {
+    expect(stockScopeOf(undefined)).toBe('local');
+    expect(stockScopeOf('regional')).toBe('local');
+    expect(stockScopeOf('local')).toBe('local');
+    expect(stockScopeOf('european')).toBe('european');
+  });
+
   it('does not apply between other stocks, or without a destination', () => {
     expect(refundChurches(europe, to('s-roma'), all, churches)).toBeNull();
-    expect(refundChurches(europe, to('s-torino'), all, churches)).toBeNull();
     expect(refundChurches(europe, { kind: 'none' }, all, churches)).toBeNull();
     expect(refundChurches(all[1], to('s-roma'), all, churches)).toBeNull();
     expect(refundChurches(undefined, to('s-milano'), all, churches)).toBeNull();
@@ -146,7 +153,23 @@ describe('the transport refund', () => {
     const newStock = { name: 'Bologna', location: '', scope: 'local' as const, churchIds: ['c9'], churchNames: ['Céu de Trieste'] };
     expect(refundChurches(europe, destinationChoice(NEW_STOCK_VALUE, all, newStock), all, churches)).toEqual([{ id: 'c9', name: 'Céu de Trieste' }]);
     expect(refundChurches(europe, destinationChoice(NEW_STOCK_VALUE, all, { ...newStock, churchIds: [], churchNames: [] }), all, churches)).toEqual([]);
-    expect(refundChurches(europe, destinationChoice(NEW_STOCK_VALUE, all, { ...newStock, scope: '' }), all, churches)).toBeNull();
+    expect(refundChurches(europe, destinationChoice(NEW_STOCK_VALUE, all, { ...newStock, scope: 'european' }), all, churches)).toBeNull();
+  });
+
+  it('applies to a local stock that serves no church, which then blocks the transfer', () => {
+    expect(refundChurches(europe, to('s-torino'), all, churches)).toEqual([]);
+  });
+
+  it('names the charged church when its record has no leader email to send the confirmation to', () => {
+    const refund = { churchId: 'c1', churchName: 'Céu do Norte', quantity: 2, unit: 'L' as const, rate: 100, amount: 200 };
+    const withEmail = [{ id: 'c1', name: 'Céu do Norte (renamed)', leaderEmail: 'lider@example.org' }];
+    expect(churchMissingLeaderEmail(refund, withEmail)).toBeUndefined();
+    expect(churchMissingLeaderEmail(refund, [{ ...withEmail[0], leaderEmail: '  ' }])).toEqual({ id: 'c1', name: 'Céu do Norte (renamed)' });
+    expect(churchMissingLeaderEmail(refund, [{ id: 'c1', name: 'Céu do Norte (renamed)' }])).toEqual({ id: 'c1', name: 'Céu do Norte (renamed)' });
+    // A church missing from the list is named as the refund recorded it.
+    expect(churchMissingLeaderEmail(refund, [])).toEqual({ id: 'c1', name: 'Céu do Norte' });
+    // No refund: not European to local, so no confirmation is due.
+    expect(churchMissingLeaderEmail(undefined, [])).toBeUndefined();
   });
 
   it('charges the church picked, or the only one', () => {

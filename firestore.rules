@@ -774,8 +774,9 @@ service cloud.firestore {
 
     // churchIds links a stock to the churches it serves, which lets their managers book
     // Daime from it when recording works; the custodians decide which stock serves whom.
-    // scope: 'european' or 'local'. Daime sent from a European stock to a local one is
-    // refunded by the receiving church (see hasValidReimbursement).
+    // scope: 'european' or 'local'; a stock without one (saved before 2026-12-11) is local.
+    // Daime sent from a European stock to a local one is refunded by the receiving church
+    // (see hasValidReimbursement).
     match /sacramentStocks/{id} {
       allow read: if isSignedIn();
       allow create, update: if isCustodian()
@@ -794,7 +795,7 @@ service cloud.firestore {
     function isReimbursableTransfer(data, churchId) {
       return data.get('destinationStockId', null) is string
         && getAfter(/databases/$(database)/documents/sacramentStocks/$(data.stockId)).data.get('scope', '') == 'european'
-        && getAfter(/databases/$(database)/documents/sacramentStocks/$(data.destinationStockId)).data.get('scope', '') == 'local'
+        && getAfter(/databases/$(database)/documents/sacramentStocks/$(data.destinationStockId)).data.get('scope', 'local') == 'local'
         && getAfter(/databases/$(database)/documents/sacramentStocks/$(data.destinationStockId)).data.get('churchIds', []).hasAny([churchId]);
     }
 

@@ -187,10 +187,12 @@ veem a pagina mas nao alteram nada: o ICEFLU Italia reserva o registro aos seus 
 Os gestores das igrejas (`churchManagers`) veem na pagina so os estoques vinculados a sua igreja, sem
 alterar nada (2026-12-11); o filtro e da pagina, as regras de leitura continuam abertas a qualquer conta logada.
 Fonte de verdade dos campos: `frontend/src/lib/sacrament.ts`.
-- `sacramentStocks/{id}`: name, location?, notes?, churchIds?, churchNames?, scope?, createdAt, updatedAt — locais/depositos
+- `sacramentStocks/{id}`: name, location?, notes?, churchIds?, churchNames?, scope, createdAt, updatedAt — locais/depositos
   de estoque. `churchIds` lista as igrejas que o estoque atende (pode ser mais de uma): os gestores delas usam
   o Daime dele nos registros de trabalho. Os custodians alteram o vinculo. `scope`: `european` (o Daime que a
-  Stella Azzurra traz do Brasil) | `local` (atende igrejas), desde 2026-12-11; sem o campo, nenhum dos dois.
+  Stella Azzurra traz do Brasil) | `local` (atende igrejas), desde 2026-12-11. Todo estoque e um ou outro, `local`
+  por padrao: os salvos antes sem o campo contam como `local` no portal (`stockScopeOf`), nas regras e em
+  `onSacramentTransferEntry`.
 - `sacramentItems/{id}`: stockId, degree, concentration?, form (`liquid`|`gel`), originChurchId?,
   originChurchName?, responsiblePerson?, feitioDate?, feitioDateEnd?, notes?, sourceStockId?, sourceStockName?,
   sourceItemId?, createdAt, updatedAt. Os `source*` marcam um lote criado por uma transferencia (de onde veio o Daime).

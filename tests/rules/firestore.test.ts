@@ -1066,6 +1066,11 @@ describe('guard — the Sacramento area is written by custodians only', () => {
       await assertFails(attempt(refund({ note: 'extra' })));
     });
 
+    it('[guard] reads a destination saved without a scope as local', async () => {
+      // stock-1 serves church-1 and predates scopes.
+      await assertSucceeds(setDoc(doc(as(CUSTODIAN), 'sacramentTransactions', 'tx-out'), exit(refund(), { destinationStockId: 'stock-1' })));
+    });
+
     it('[guard] charges nothing between stocks that are not European to local', async () => {
       await assertFails(setDoc(doc(as(CUSTODIAN), 'sacramentTransactions', 'tx-out'), exit(refund(), { stockId: 'stock-1' })));
       await assertFails(setDoc(doc(as(CUSTODIAN), 'sacramentTransactions', 'tx-out'), exit(refund(), { destinationStockId: 'stock-europe' })));

@@ -32,6 +32,7 @@ import { LinkedChurchesField } from './LinkedChurchesField';
 import { StockScopeField } from './StockScopeField';
 import {
   chargedChurch,
+  churchMissingLeaderEmail,
   destinationChoice,
   destinationStockOptions,
   exitDestinationLabel,
@@ -58,7 +59,7 @@ type MovementDraft = {
   destination: string;
   newStockName: string;
   newStockLocation: string;
-  newStockScope: StockScope | '';
+  newStockScope: StockScope;
   newStockChurchIds: string[];
   /** The church charged for the transport, when the transfer carries a refund. */
   refundChurchId: string;
@@ -66,7 +67,7 @@ type MovementDraft = {
 
 const emptyDraft: MovementDraft = {
   type: 'entry', date: '', missionary: '', quantity: '', notes: '', destination: '',
-  newStockName: '', newStockLocation: '', newStockScope: '', newStockChurchIds: [], refundChurchId: '',
+  newStockName: '', newStockLocation: '', newStockScope: 'local', newStockChurchIds: [], refundChurchId: '',
 };
 
 function draftOf(tx: SacramentTransaction): MovementDraft {
@@ -79,7 +80,7 @@ function draftOf(tx: SacramentTransaction): MovementDraft {
     destination: '',
     newStockName: '',
     newStockLocation: '',
-    newStockScope: '',
+    newStockScope: 'local',
     newStockChurchIds: [],
     refundChurchId: '',
   };
@@ -319,6 +320,16 @@ export function MovementList({ item, stocks, churches, copy, uid, canEdit }: Mov
     return !refund || !!refund.refund;
   };
 
+  /**
+   * Saving a European-to-local transfer emails the local leader (onSacramentTransferEntry),
+   * so when the church has no leader email the custodian confirms before booking it anyway:
+   * only admins can add the address, and the transfer may not wait for them.
+   */
+  const confirmTransferMail = (values: MovementDraft) => {
+    const church = churchMissingLeaderEmail(refundOf(values)?.refund, churches);
+    return !church || window.confirm(copy.transferMailConfirm.replace('{church}', church.name));
+  };
+
   /** Books an exit to another stock: here, and as a new batch with its entry there. */
   async function saveTransfer(
     choice: Exclude<DestinationChoice, { kind: 'none' }>,
@@ -438,7 +449,7 @@ export function MovementList({ item, stocks, churches, copy, uid, canEdit }: Mov
             <button
               type="button"
               disabled={createMutation.isPending || !canSave(draft)}
-              onClick={() => createMutation.mutate()}
+              onClick={() => { if (confirmTransferMail(draft)) createMutation.mutate(); }}
               className="rounded-lg bg-[color:var(--brand-green)] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
             >
               {createMutation.isPending ? copy.saving : copy.save}
@@ -502,7 +513,7 @@ export function MovementList({ item, stocks, churches, copy, uid, canEdit }: Mov
                         <button
                           type="button"
                           disabled={editMutation.isPending || !canSave(editDraft)}
-                          onClick={() => editMutation.mutate(tx)}
+                          onClick={() => { if (isTransferExit(tx) || confirmTransferMail(editDraft)) editMutation.mutate(tx); }}
                           className="rounded-lg bg-[color:var(--brand-green)] px-3 py-1 text-xs font-semibold text-white disabled:opacity-50"
                         >
                           {editMutation.isPending ? copy.saving : copy.save}

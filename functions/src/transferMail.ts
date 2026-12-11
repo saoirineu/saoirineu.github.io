@@ -19,6 +19,14 @@ function stringList(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string' && entry.length > 0) : [];
 }
 
+/**
+ * Every stock is European or local; one saved before 2026-12-11 without a scope is local,
+ * as the portal (stockScopeOf in frontend/src/lib/sacrament.ts) and the rules read it.
+ */
+function stockScope(stock: Data): 'european' | 'local' {
+  return asRecord(stock).scope === 'european' ? 'european' : 'local';
+}
+
 export type TransferConfirmationPlan =
   | { send: true; churchId: string }
   | { send: false; reason: 'not-a-transfer' | 'not-european-to-local' | 'no-church' };
@@ -36,7 +44,8 @@ export function planTransferConfirmation(args: {
 }): TransferConfirmationPlan {
   const entry = asRecord(args.entry);
   if (entry.type !== 'entry' || !text(entry.transferExitId)) return { send: false, reason: 'not-a-transfer' };
-  if (asRecord(args.sourceStock).scope !== 'european' || asRecord(args.destinationStock).scope !== 'local') {
+  // A stock without a scope is local, but a destination that no longer exists is no stock at all.
+  if (stockScope(args.sourceStock) !== 'european' || !args.destinationStock || stockScope(args.destinationStock) !== 'local') {
     return { send: false, reason: 'not-european-to-local' };
   }
   const served = stringList(asRecord(args.destinationStock).churchIds);

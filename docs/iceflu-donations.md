@@ -55,7 +55,8 @@ From the requester's note:
    may keep them, but the rules refuse them on new donations. Feitio costs are handled outside
    the portal.
 6. **Where the transport refund comes from.** Stocks are European or local
-   (`sacramentStocks.scope`). When a custodian transfers Daime from a European stock to a local
+   (`sacramentStocks.scope`), local by default: the stock forms offer only those two, and a stock
+   saved before the field existed counts as local (requester's note, 2026-12-11). When a custodian transfers Daime from a European stock to a local
    one, the exit carries a `reimbursement`: quantity × €100 per litre or €200 per kg of gel
    (admin-editable in *Lavori → Quote e rimborsi*), charged to a church the destination stock
    serves. The custodian picks it when the stock serves several (preselected when only one); a
@@ -95,6 +96,10 @@ From the requester's note:
       European. None when the church has no `leaderEmail`, or the destination serves no church
       or several and none is charged. Those cases log `MAIL_TRANSFER_NO_LEADER_EMAIL` or
       `MAIL_TRANSFER_NO_CHURCH`.
+    - The transfer form names the address the email will go to, or warns in red that the church
+      has none. Saving with no address asks for confirmation first (requester's note,
+      2026-12-11), on a new transfer and on a plain exit turned into one. It does not block:
+      only admins can add the address in *Chiese*, and the custodian's transfer need not wait.
     - Correcting a transfer later sends nothing. Undoing it while the email is still queued
       cancels the email.
     - **Sender:** for now the portal's usual one. Moving to `stock@santodaime.eu` once that

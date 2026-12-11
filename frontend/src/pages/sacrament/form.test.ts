@@ -166,10 +166,10 @@ describe('compareBatchItems', () => {
 
 describe('visibleStocks', () => {
   const stocks: SacramentStock[] = [
-    { id: 'roma', name: 'Roma', churchIds: ['church-1'] },
-    { id: 'italia', name: 'Italia', churchIds: ['church-2', 'church-1'] },
-    { id: 'barcelona', name: 'Barcelona', churchIds: ['church-3'] },
-    { id: 'unlinked', name: 'Senza chiesa' },
+    { id: 'roma', name: 'Roma', churchIds: ['church-1'], scope: 'local' },
+    { id: 'italia', name: 'Italia', churchIds: ['church-2', 'church-1'], scope: 'local' },
+    { id: 'barcelona', name: 'Barcelona', churchIds: ['church-3'], scope: 'local' },
+    { id: 'unlinked', name: 'Senza chiesa', scope: 'local' },
   ];
 
   it('lists every stock for custodians and admins', () => {
