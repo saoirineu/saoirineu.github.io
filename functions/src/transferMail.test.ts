@@ -40,7 +40,7 @@ test('dates read as in the portal', () => {
 test('the email names the date, both stocks, the type, the quantity and the new batch, in four languages', () => {
   const mail = buildTransferConfirmationMail({
     portalName: 'Portal Integração ICEFLU',
-    portalDescription: 'Portale di integrazione delle chiese del Santo Daime in Europa',
+    portalDescription: 'Portale di integrazione delle chiese a capo del Santo Daime in Europa',
     sacramentUrl: 'https://portal.santodaime.it/sacrament',
     leaderName: 'Lukas',
     churchName: 'Céu de Zürich',

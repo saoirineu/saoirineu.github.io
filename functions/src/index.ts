@@ -344,7 +344,7 @@ async function loadNotificationRecipients() {
 // The portal's name, the same in every language, and its Italian description; the frontend
 // keeps both in frontend/src/lib/portalName.ts.
 const PORTAL_NAME = 'Portal Integração ICEFLU';
-const PORTAL_DESCRIPTION_IT = 'Portale di integrazione delle chiese del Santo Daime in Europa';
+const PORTAL_DESCRIPTION_IT = 'Portale di integrazione delle chiese a capo del Santo Daime in Europa';
 
 function buildVerificationEmailText(link: string): string {
   return [

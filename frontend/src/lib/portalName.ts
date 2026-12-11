@@ -11,7 +11,7 @@ export const portalDescriptorByLocale: Record<SiteLocale, string> = {
   pt: 'Portal de integração das igrejas do Santo Daime na Europa',
   en: 'Integration portal for the Santo Daime churches in Europe',
   es: 'Portal de integración de las iglesias del Santo Daime en Europa',
-  it: 'Portale di integrazione delle chiese del Santo Daime in Europa'
+  it: 'Portale di integrazione delle chiese a capo del Santo Daime in Europa'
 };
 
 /** Name and description on one line, as in the browser tab. */
