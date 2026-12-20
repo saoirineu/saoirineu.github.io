@@ -15,26 +15,33 @@ import {
   addSacramentRow,
   availableForWork,
   canAddSacramentRow,
+  chooseFirstSacrament,
+  EXTERNAL_SACRAMENT_OPTION,
   filterWorks,
   formatEuro,
   formatPercent,
   formatWorkDate,
   formWorkQuota,
+  freePlacesFor,
   initiatedKind,
   isOfficialCalendar,
   keptSacrament,
+  parseCount,
   parseDecimal,
   parseQuotaCatalog,
+  profileName,
   quotaCatalogToForm,
   removeSacramentRow,
   sacramentItemLabel,
   sacramentRowOptions,
   sacramentUnit,
+  sortManagersByChurch,
   summarizeWorks,
   whiteAttendees,
   workQuota,
   workTypeDisplay,
   workYears,
+  type FreePlacesApplied,
   type SacramentOption,
   type WorkFilter,
   type WorkFormError,
@@ -89,20 +96,22 @@ function initiatedLabel(copy: WorksCopy, rates: WorkQuotaRates) {
   return initiatedKind(rates) === 'member' ? copy.initiatedAttendees : copy.initiatedFardati;
 }
 
-/** The minimum's breakdown, e.g. "minimum €20 × 11 members + €25 × 7 visitors". */
+/** The minimum's breakdown, e.g. "minimum €20 × (11 − 2 free) members + €25 × 7 visitors". */
 function minimumText(copy: WorksCopy, numberLocale: string, rates: WorkQuotaRates, quota: {
   initiated: number;
   initiatedRate: number;
   visitors: number;
   visitorRate: number;
   everyoneAsVisitors: boolean;
+  freePlaces: FreePlacesApplied | null;
 }) {
   return copy.minimumFor(
     formatEuro(quota.initiatedRate, numberLocale),
     quota.initiated,
     formatEuro(quota.visitorRate, numberLocale),
     quota.visitors,
-    quota.everyoneAsVisitors ? 'everyone' : initiatedKind(rates)
+    quota.everyoneAsVisitors ? 'everyone' : initiatedKind(rates),
+    quota.freePlaces?.applied ?? 0
   );
 }
 
@@ -111,12 +120,14 @@ function minimumText(copy: WorksCopy, numberLocale: string, rates: WorkQuotaRate
  * The member rate of an ICEFLU church depends on the calendar, so until the work type is
  * chosen both are shown.
  */
-function QuotaBreakdown({ copy, numberLocale, quota, rates, officialCalendar }: {
+function QuotaBreakdown({ copy, numberLocale, quota, rates, officialCalendar, totalAttendees }: {
   copy: WorksCopy;
   numberLocale: string;
   quota: WorkQuotaPreview | null;
   rates: WorkQuotaRates;
   officialCalendar: boolean | null;
+  /** As typed, or null while it is not a valid count. */
+  totalAttendees: number | null;
 }) {
   if (quota === null || rates.category === 'other') {
     return <p className="rounded-lg bg-slate-100 px-3 py-2 text-xs text-slate-600">{copy.noQuota}</p>;
@@ -155,7 +166,18 @@ function QuotaBreakdown({ copy, numberLocale, quota, rates, officialCalendar }: 
           computedLabel={copy.computed}
           hint={copy.shareOfCollected(formatPercent(rates.sharePercent, numberLocale))}
         />
-        <div className="hidden sm:block" />
+        {/* Free places come with the rates of works recorded since 2026-12-17; older records have none. */}
+        {(rates.category === 'iceflu' || rates.category === 'approaching') && rates.freePlaces ? (
+          <ContributionValue
+            id="work-free-places"
+            label={copy.freePlaces}
+            value={totalAttendees === null ? '—' : String(freePlacesFor(rates, totalAttendees) ?? 0)}
+            computedLabel={copy.computed}
+            hint={totalAttendees === null ? copy.freePlacesPending : copy.freePlacesHint(initiatedKind(rates) === 'member' ? 'member' : 'fardato')}
+          />
+        ) : (
+          <div className="hidden sm:block" />
+        )}
         <ContributionValue
           id="work-member-rate"
           label={initiatedRate.label}
@@ -200,6 +222,8 @@ type WorkRecordFormProps = {
   numberLocale: string;
   form: WorkFormState;
   setField: <K extends keyof WorkFormState>(key: K, value: WorkFormState[K]) => void;
+  /** Sets several fields at once, e.g. the batches and the outside-Sacrament choice. */
+  setFields: (patch: Partial<WorkFormState>) => void;
   errors: WorkFormError[];
   churchOptions: ChurchOption[];
   workTypes: WorkType[];
@@ -221,6 +245,7 @@ export function WorkRecordForm({
   numberLocale,
   form,
   setField,
+  setFields,
   errors,
   churchOptions,
   workTypes,
@@ -401,10 +426,10 @@ export function WorkRecordForm({
       </FormSection>
 
       <FormSection title={copy.sectionDaime}>
-        {form.churchId && !sacramentLoading && sacramentOptions.length === 0 && !keptRows.some(Boolean) ? (
+        {form.churchId && !form.externalSacrament && !sacramentLoading && sacramentOptions.length === 0 && !keptRows.some(Boolean) ? (
           <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">{copy.noLinkedStock}</p>
         ) : null}
-        <p className="text-xs text-slate-500">{copy.sacramentsHint}</p>
+        <p className="text-xs text-slate-500">{form.externalSacrament ? copy.externalSacramentHint : copy.sacramentsHint}</p>
         {form.sacraments.map((row, index) => {
           const options = sacramentRowOptions(sacramentOptions, form.sacraments, index);
           const selected = sacramentOptions.find(option => option.item.id === row.itemId);
@@ -423,12 +448,18 @@ export function WorkRecordForm({
                   <label className={labelCls()} htmlFor={batchId}>{copy.sacramentItem}</label>
                   <select
                     id={batchId}
-                    className={inputCls(`w-full ${errorCls(has('sacramentItem') && !row.itemId)}`)}
-                    value={row.itemId}
+                    className={inputCls(`w-full ${errorCls(has('sacramentItem') && !row.itemId && !form.externalSacrament)}`)}
+                    value={index === 0 && form.externalSacrament ? EXTERNAL_SACRAMENT_OPTION : row.itemId}
                     disabled={!form.churchId}
-                    onChange={event => setRow(index, { ...row, itemId: event.target.value })}
+                    onChange={event => (index === 0
+                      ? setFields(chooseFirstSacrament(form, event.target.value))
+                      : setRow(index, { ...row, itemId: event.target.value }))}
                   >
                     <option value="">{sacramentLoading ? copy.loading : copy.selectBatch}</option>
+                    {/* Daime from outside the ICEFLU stocks stands for the whole work, so only a lone first row offers it. */}
+                    {index === 0 && form.sacraments.length === 1 ? (
+                      <option value={EXTERNAL_SACRAMENT_OPTION}>{copy.externalSacrament}</option>
+                    ) : null}
                     {kept ? (
                       <option value={kept.itemId}>{formatIsoDatesInText(kept.itemLabel, locale) || kept.itemId}</option>
                     ) : null}
@@ -443,8 +474,9 @@ export function WorkRecordForm({
                       </optgroup>
                     ))}
                   </select>
-                  {!row.itemId ? <FieldError copy={copy} errors={errors} keys={['sacramentItem']} /> : null}
+                  {!row.itemId && !form.externalSacrament ? <FieldError copy={copy} errors={errors} keys={['sacramentItem']} /> : null}
                 </div>
+                {form.externalSacrament ? null : (
                 <div>
                   <label className={labelCls()} htmlFor={quantityId}>{copy.quantity} ({unit})</label>
                   <input
@@ -458,6 +490,7 @@ export function WorkRecordForm({
                   />
                   {!(quantity !== null && quantity > 0) ? <FieldError copy={copy} errors={errors} keys={['sacramentQuantity']} /> : null}
                 </div>
+                )}
                 {form.sacraments.length > 1 ? (
                   <button
                     type="button"
@@ -472,7 +505,8 @@ export function WorkRecordForm({
             </div>
           );
         })}
-        {canAddSacramentRow(form.sacraments)
+        {!form.externalSacrament
+          && canAddSacramentRow(form.sacraments)
           && sacramentRowOptions(sacramentOptions, form.sacraments, -1).length > 0 ? (
           <button
             type="button"
@@ -486,6 +520,10 @@ export function WorkRecordForm({
       </FormSection>
 
       <FormSection title={copy.sectionContributions}>
+        {form.externalSacrament ? (
+          <p className="rounded-lg bg-slate-100 px-3 py-2 text-xs text-slate-600">{copy.externalSacramentList}</p>
+        ) : (
+        <>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div>
             <label className={labelCls()} htmlFor="work-collected">{copy.contributionsCollected} (€)</label>
@@ -506,7 +544,10 @@ export function WorkRecordForm({
           quota={quota}
           rates={quotaRates}
           officialCalendar={calendar}
+          totalAttendees={parseCount(form.totalAttendees)}
         />
+        </>
+        )}
       </FormSection>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -549,6 +590,12 @@ type WorkRecordListProps = {
   onEdit: (work: Work) => void;
   onDelete: (work: Work) => void;
   onReview: (work: Work, status: WorkReviewStatus) => void;
+  /** The manager's definitive approval, which locks the record for managers. */
+  onFinalize: (work: Work) => void;
+  /** Admins only: lifts the definitive approval. */
+  onReopen: (work: Work) => void;
+  /** The selected records, in the list's order. */
+  onExport: (works: Work[]) => void;
 };
 
 function Figure({ label, value }: { label: string; value: ReactNode }) {
@@ -572,10 +619,23 @@ export function WorkRecordList({
   actionError,
   onEdit,
   onDelete,
-  onReview
+  onReview,
+  onFinalize,
+  onReopen,
+  onExport
 }: WorkRecordListProps) {
   const { locale } = useSiteLocale();
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const visible = filterWorks(works, filter);
+  // Only what the filters show can be exported, even if more was ticked before filtering.
+  const selectedVisible = visible.filter(work => selected.has(work.id));
+  const allSelected = visible.length > 0 && selectedVisible.length === visible.length;
+  const toggle = (id: string) => setSelected(current => {
+    const next = new Set(current);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    return next;
+  });
   const totals = summarizeWorks(visible);
   // Members and fardados are summed together; the label says which the list holds.
   const kinds = new Set(visible.map(work => initiatedKind(work.icefluQuota)));
@@ -634,6 +694,26 @@ export function WorkRecordList({
         </div>
       ) : (
         <>
+          <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
+            <label className="flex items-center gap-2 text-slate-700">
+              <input
+                type="checkbox"
+                checked={allSelected}
+                onChange={() => setSelected(allSelected ? new Set() : new Set(visible.map(work => work.id)))}
+              />
+              {copy.selectAll}
+            </label>
+            <span className="text-xs text-slate-500">{copy.selectedCount(selectedVisible.length)}</span>
+            <button
+              type="button"
+              disabled={selectedVisible.length === 0}
+              onClick={() => onExport(selectedVisible)}
+              className="ml-auto rounded-full border border-[color:var(--brand-green)] px-3 py-1 text-xs font-medium text-[color:var(--brand-green)] hover:bg-emerald-50 disabled:opacity-40"
+            >
+              {copy.exportExcel}
+            </button>
+          </div>
+
           <div className="grid grid-cols-2 gap-3 rounded-xl border border-[color:var(--brand-sand)] bg-[rgba(247,244,234,0.6)] p-3 text-sm sm:grid-cols-3">
             <Figure label={copy.totals} value={`${totals.count} ${copy.works}`} />
             <Figure label={copy.totalAttendees} value={`${totals.attendees} (${initiatedTotalLabel} ${totals.initiated})`} />
@@ -645,12 +725,23 @@ export function WorkRecordList({
           <ul className="space-y-3">
             {visible.map(work => {
               const reviewed = work.reviewStatus === 'reviewed';
+              const finalized = !!work.finalizedAt;
               const busy = busyId === work.id;
-              const canDelete = isAdmin || !reviewed;
+              // Once approved definitively, a record is locked for managers; admins keep every action.
+              const canEdit = isAdmin || !finalized;
+              const canDelete = isAdmin || (!reviewed && !finalized);
               const quota = workQuota(work);
               return (
                 <li key={work.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="flex min-w-0 items-start gap-3">
+                    <input
+                      type="checkbox"
+                      className="mt-1"
+                      aria-label={copy.selectRecord}
+                      checked={selected.has(work.id)}
+                      onChange={() => toggle(work.id)}
+                    />
                     <div className="min-w-0">
                       <div className="font-semibold text-slate-900">{workTypeDisplay(work)}</div>
                       <div className="text-xs text-slate-500">{work.officialCalendar ? copy.officialCalendar : copy.offCalendar}</div>
@@ -660,13 +751,21 @@ export function WorkRecordList({
                       </div>
                       {work.hymnalText ? <div className="text-xs text-slate-500">{copy.hymnal}: {work.hymnalText}</div> : null}
                     </div>
-                    <span
-                      className={`self-start whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${
-                        reviewed ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800'
-                      }`}
-                    >
-                      {reviewed ? copy.reviewed : copy.preApproved}
-                    </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1 self-start sm:flex-col sm:items-end">
+                      <span
+                        className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${
+                          reviewed ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800'
+                        }`}
+                      >
+                        {reviewed ? copy.reviewed : copy.preApproved}
+                      </span>
+                      {finalized ? (
+                        <span className="whitespace-nowrap rounded-full bg-[rgba(63,132,194,0.12)] px-2 py-0.5 text-xs font-medium text-[color:var(--brand-blue-deep)]">
+                          {copy.finalized}
+                        </span>
+                      ) : null}
+                    </div>
                   </div>
 
                   <div className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
@@ -677,16 +776,20 @@ export function WorkRecordList({
                     />
                     <Figure
                       label={copy.sacramentItem}
-                      value={work.sacraments.length ? work.sacraments.map((entry, index) => (
+                      value={work.externalSacrament ? (
+                        <span className="text-xs font-normal">{copy.externalSacrament}</span>
+                      ) : work.sacraments.length ? work.sacraments.map((entry, index) => (
                         <span key={entry.itemId} title={formatIsoDatesInText(entry.itemLabel, locale)}>
                           {index > 0 ? ' + ' : ''}{formatQuantity(entry.quantity, entry.unit)}
                         </span>
                       )) : '—'}
                     />
-                    <Figure label={copy.contributionsCollected} value={formatEuro(work.contributions.collected, numberLocale)} />
+                    <Figure label={copy.contributionsCollected} value={work.externalSacrament ? '—' : formatEuro(work.contributions.collected, numberLocale)} />
                     <Figure
                       label={copy.icefluBrazilQuota}
-                      value={quota === null || !owesQuota(work.icefluQuota) ? (
+                      value={work.externalSacrament ? (
+                        <span className="text-xs font-normal text-slate-500">{copy.externalSacramentList}</span>
+                      ) : quota === null || !owesQuota(work.icefluQuota) ? (
                         <span className="text-xs font-normal text-slate-500">{copy.noQuota}</span>
                       ) : (
                         <>
@@ -705,14 +808,16 @@ export function WorkRecordList({
                   ))}
 
                   <div className="mt-3 flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => onEdit(work)}
-                      className="rounded-full border border-slate-200 px-3 py-1 text-xs text-slate-600 hover:bg-slate-50 disabled:opacity-50"
-                    >
-                      {copy.edit}
-                    </button>
+                    {canEdit ? (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => onEdit(work)}
+                        className="rounded-full border border-slate-200 px-3 py-1 text-xs text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                      >
+                        {copy.edit}
+                      </button>
+                    ) : null}
                     {canDelete ? (
                       <button
                         type="button"
@@ -721,6 +826,25 @@ export function WorkRecordList({
                         className="rounded-full border border-red-100 px-3 py-1 text-xs text-red-500 hover:bg-red-50 disabled:opacity-50"
                       >
                         {busy ? copy.deleting : copy.delete}
+                      </button>
+                    ) : null}
+                    {!finalized ? (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => onFinalize(work)}
+                        className="rounded-full border border-[color:var(--brand-blue-deep)] px-3 py-1 text-xs font-medium text-[color:var(--brand-blue-deep)] hover:bg-[rgba(63,132,194,0.12)] disabled:opacity-50"
+                      >
+                        {copy.finalize}
+                      </button>
+                    ) : isAdmin ? (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => onReopen(work)}
+                        className="rounded-full border border-slate-200 px-3 py-1 text-xs text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                      >
+                        {copy.reopen}
                       </button>
                     ) : null}
                     {isAdmin ? (
@@ -761,9 +885,8 @@ type ChurchManagersPanelProps = {
   onSave: (manager: ChurchManager) => void;
 };
 
-function userLabel(user: Pick<UserProfile, 'displayName' | 'fullName' | 'email' | 'uid'>) {
-  const name = user.fullName || user.displayName;
-  return name && user.email ? `${name} <${user.email}>` : name || user.email || user.uid;
+function userLabel(user: { name: string; email?: string; uid: string }) {
+  return user.name && user.email ? `${user.name} <${user.email}>` : user.name || user.email || user.uid;
 }
 
 // One church per account (requester, 2026-12-11). Grants saved earlier may list several;
@@ -773,6 +896,23 @@ export function ChurchManagersPanel({ copy, managers, users, churches, loading, 
   const [selected, setSelected] = useState('');
   const churchName = (id: string) => churches.find(church => church.id === id)?.name ?? id;
   const current = managers.find(manager => manager.uid === editingUid);
+  const profiles = new Map(users.map(user => [user.uid, user]));
+  const accountOptions = users
+    .map(user => ({ uid: user.uid, email: user.email, name: profileName(user) }))
+    .sort((a, b) => userLabel(a).localeCompare(userLabel(b), undefined, { sensitivity: 'base' }));
+  // The name each manager gave in their profile (the one stored with the grant may be older),
+  // listed by church: one church per row, alphabetically.
+  const rows = sortManagersByChurch(
+    managers.map(manager => {
+      const profile = profiles.get(manager.uid);
+      return {
+        ...manager,
+        name: (profile ? profileName(profile) : '') || manager.displayName || '',
+        email: profile?.email ?? manager.email
+      };
+    }),
+    id => churches.find(church => church.id === id)?.name ?? managers.find(manager => manager.churchIds.includes(id))?.churchNames[0] ?? id
+  );
 
   function startEditing(uid: string) {
     setEditingUid(uid);
@@ -787,7 +927,7 @@ export function ChurchManagersPanel({ copy, managers, users, churches, loading, 
       churchIds,
       churchNames: churchIds.map(churchName),
       email: user?.email ?? known?.email,
-      displayName: user?.fullName || user?.displayName || known?.displayName
+      displayName: (user ? profileName(user) : '') || known?.displayName
     });
     setEditingUid('');
     setSelected('');
@@ -809,10 +949,7 @@ export function ChurchManagersPanel({ copy, managers, users, churches, loading, 
           onChange={event => startEditing(event.target.value)}
         >
           <option value="">{loading ? copy.loading : copy.selectAccount}</option>
-          {users
-            .slice()
-            .sort((a, b) => userLabel(a).localeCompare(userLabel(b)))
-            .map(user => <option key={user.uid} value={user.uid}>{userLabel(user)}</option>)}
+          {accountOptions.map(user => <option key={user.uid} value={user.uid}>{userLabel(user)}</option>)}
         </select>
         {editingUid ? (
           <>
@@ -855,15 +992,15 @@ export function ChurchManagersPanel({ copy, managers, users, churches, loading, 
         {error ? <p className="text-xs text-red-600">{copy.actionError}</p> : null}
       </div>
 
-      {managers.length === 0 ? (
+      {rows.length === 0 ? (
         <p className="text-sm text-slate-500">{loading ? copy.loading : copy.noManagers}</p>
       ) : (
         <ul className="divide-y divide-slate-100">
-          {managers.map(manager => (
+          {rows.map(manager => (
             <li key={manager.uid} className="flex flex-col gap-2 py-2 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0">
                 <div className="truncate text-sm font-medium text-slate-800">
-                  {userLabel({ ...manager, fullName: undefined })}
+                  {userLabel(manager)}
                 </div>
                 <div className="flex flex-wrap gap-1 pt-1">
                   {manager.churchIds.map(id => (

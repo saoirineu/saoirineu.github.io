@@ -32,7 +32,7 @@ import { LinkedChurchesField } from './LinkedChurchesField';
 import { StockScopeField } from './StockScopeField';
 import {
   chargedChurch,
-  churchMissingLeaderEmail,
+  churchWithoutMailAddress,
   destinationChoice,
   destinationStockOptions,
   exitDestinationLabel,
@@ -44,6 +44,7 @@ import {
   refundChurches,
   transferEntry,
   transferExit,
+  transferMailRecipient,
   transferredItem,
   transportRefund,
   type DestinationChoice,
@@ -109,9 +110,12 @@ function RefundLine({ copy, refund, locale }: { copy: Copy; refund: TransportRei
 
 /** Who onSacramentTransferEntry will email about a new European-to-local transfer. */
 function TransferMailLine({ copy, church }: { copy: Copy; church?: ChurchInfo }) {
-  const email = church?.leaderEmail?.trim();
-  return email ? (
-    <p>{copy.transferMailTo} <span className="font-medium break-all">{email}</span></p>
+  const recipient = transferMailRecipient(church);
+  return recipient ? (
+    <p>
+      {recipient.to === 'leader' ? copy.transferMailTo : copy.transferMailToChurch}{' '}
+      <span className="font-medium break-all">{recipient.email}</span>
+    </p>
   ) : (
     <p className="font-medium text-red-700">{copy.transferMailMissing}</p>
   );
@@ -326,7 +330,7 @@ export function MovementList({ item, stocks, churches, copy, uid, canEdit }: Mov
    * only admins can add the address, and the transfer may not wait for them.
    */
   const confirmTransferMail = (values: MovementDraft) => {
-    const church = churchMissingLeaderEmail(refundOf(values)?.refund, churches);
+    const church = churchWithoutMailAddress(refundOf(values)?.refund, churches);
     return !church || window.confirm(copy.transferMailConfirm.replace('{church}', church.name));
   };
 

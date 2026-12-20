@@ -8,18 +8,23 @@ import {
   availableForWork,
   buildWorkInput,
   canAddSacramentRow,
+  chooseFirstSacrament,
   computeWorkQuota,
+  EXTERNAL_SACRAMENT_OPTION,
   filterWorks,
   formWorkQuota,
+  freePlacesFor,
   initialWorkForm,
   isOfficialCalendar,
   parseCount,
   parseDecimal,
   parseQuotaCatalog,
+  profileName,
   quotaCatalogToForm,
   removeSacramentRow,
   sacramentItemLabel,
   sacramentRowOptions,
+  sortManagersByChurch,
   stocksForChurch,
   summarizeWorks,
   validateWorkForm,
@@ -84,6 +89,7 @@ function makeWork(overrides: Partial<Work> = {}): Work {
     officialCalendar: true,
     attendees: { total: 20, initiated: 12 },
     sacraments: [{ stockId: 'stock-1', itemId: 'item-1', quantity: 0.75, unit: 'L' }],
+    externalSacrament: false,
     contributions: { collected: 400 },
     icefluQuota: rates,
     reviewStatus: 'pre-approved',
@@ -191,6 +197,7 @@ describe('works payload', () => {
         quantity: 0.75,
         unit: 'L'
       }],
+      externalSacrament: false,
       contributions: { collected: 400 },
       icefluQuota: rates
     });
@@ -332,14 +339,14 @@ describe('works ICEFLU quota', () => {
 
   it('charges ICEFLU members nothing at official-calendar works, visitors €25', () => {
     expect(computeWorkQuota({ ...base, collected: 0 })).toEqual({
-      share: 0, initiated: 12, initiatedRate: 0, visitors: 8, visitorRate: 25, everyoneAsVisitors: false, minimum: 200, owed: 200
+      share: 0, initiated: 12, initiatedRate: 0, visitors: 8, visitorRate: 25, everyoneAsVisitors: false, freePlaces: null, minimum: 200, owed: 200
     });
   });
 
   it('charges ICEFLU members €20 at any other work, visitors still €25', () => {
     // 12 × €20 + 8 × €25 = €440, above the €200 share.
     expect(computeWorkQuota({ ...base, officialCalendar: false })).toEqual({
-      share: 200, initiated: 12, initiatedRate: 20, visitors: 8, visitorRate: 25, everyoneAsVisitors: false, minimum: 440, owed: 440
+      share: 200, initiated: 12, initiatedRate: 20, visitors: 8, visitorRate: 25, everyoneAsVisitors: false, freePlaces: null, minimum: 440, owed: 440
     });
   });
 
@@ -384,7 +391,7 @@ describe('works ICEFLU quota', () => {
 
   it('previews the complete quota when the form figures are valid', () => {
     expect(formWorkQuota(makeForm(), false, rates)).toEqual({
-      share: 200, initiated: 12, initiatedRate: 20, visitors: 8, visitorRate: 25, everyoneAsVisitors: false, minimum: 440, owed: 440
+      share: 200, initiated: 12, initiatedRate: 20, visitors: 8, visitorRate: 25, everyoneAsVisitors: false, freePlaces: null, minimum: 440, owed: 440
     });
   });
 
@@ -500,5 +507,115 @@ describe('works list helpers', () => {
     expect(filterWorks(works, { churchId: 'church-2', status: '', year: '' }).map(work => work.id)).toEqual(['b']);
     expect(filterWorks(works, { churchId: '', status: 'pre-approved', year: '2026' }).map(work => work.id)).toEqual(['a', 'c']);
     expect(workYears(works)).toEqual(['2026', '2025']);
+  });
+});
+
+describe('free places (requester\'s note, 2026-12-17)', () => {
+  const freePlaces = { threshold: 10, atMost: 1, above: 2 };
+  const withFree = { ...approaching, freePlaces };
+
+  it('gives one free place up to ten participants and two from eleven', () => {
+    expect([1, 10, 11, 40].map(total => freePlacesFor(withFree, total))).toEqual([1, 1, 2, 2]);
+    expect(freePlacesFor(withFree, 0)).toBe(0);
+  });
+
+  it('gives none to works recorded before free places existed, nor to non-ICEFLU churches', () => {
+    expect(freePlacesFor(approaching, 20)).toBeNull();
+    expect(freePlacesFor(legacy, 20)).toBeNull();
+    expect(freePlacesFor({ category: 'other' }, 20)).toBeNull();
+    expect(computeWorkQuota({ collected: 0, total: 20, initiated: 12, officialCalendar: false, rates: approaching }))
+      .toMatchObject({ freePlaces: null, minimum: 440 });
+  });
+
+  it('takes them off the fardados only', () => {
+    // 20 participants: two free places, so (12 − 2) × €20 + 8 × €25 = €400.
+    expect(computeWorkQuota({ collected: 0, total: 20, initiated: 12, officialCalendar: false, rates: withFree }))
+      .toMatchObject({ initiated: 12, visitors: 8, freePlaces: { entitled: 2, applied: 2 }, minimum: 400, owed: 400 });
+    // 8 participants: one free place, (5 − 1) × €20 + 3 × €25 = €155.
+    expect(computeWorkQuota({ collected: 0, total: 8, initiated: 5, officialCalendar: false, rates: withFree }))
+      .toMatchObject({ freePlaces: { entitled: 1, applied: 1 }, minimum: 155 });
+  });
+
+  it('never takes off more than the fardados present, and never a visitor', () => {
+    // 15 participants, 1 fardado: one of the two free places is used; the 14 visitors all pay.
+    expect(computeWorkQuota({ collected: 0, total: 15, initiated: 1, officialCalendar: false, rates: withFree }))
+      .toMatchObject({ freePlaces: { entitled: 2, applied: 1 }, minimum: 350 });
+    expect(computeWorkQuota({ collected: 0, total: 6, initiated: 0, officialCalendar: false, rates: withFree }))
+      .toMatchObject({ freePlaces: { entitled: 1, applied: 0 }, minimum: 150 });
+  });
+
+  it('applies to ICEFLU churches\' members the same way', () => {
+    const iceflu = { ...rates, freePlaces };
+    // Outside the calendar: (12 − 2) × €20 + 8 × €25; in it members pay nothing anyway.
+    expect(computeWorkQuota({ collected: 0, total: 20, initiated: 12, officialCalendar: false, rates: iceflu })).toMatchObject({ minimum: 400 });
+    expect(computeWorkQuota({ collected: 0, total: 20, initiated: 12, officialCalendar: true, rates: iceflu })).toMatchObject({ minimum: 200 });
+  });
+
+  it('shows in the form preview once the counts are valid', () => {
+    expect(formWorkQuota(makeForm(), false, withFree)).toMatchObject({ freePlaces: { entitled: 2, applied: 2 }, minimum: 400 });
+    expect(formWorkQuota(makeForm({ totalAttendees: '' }), false, withFree)).toMatchObject({ freePlaces: null, minimum: null });
+  });
+
+  it('comes with the rates of every new work', () => {
+    const fresh = workQuotaForCategory(DEFAULT_QUOTA_CATALOG, 'approaching');
+    expect(freePlacesFor(fresh, 11)).toBe(2);
+  });
+});
+
+describe('Sacrament from another source (requester\'s note, 2026-12-17)', () => {
+  it('is offered with the batches, and stands for the whole work', () => {
+    const two = { sacraments: [{ itemId: 'item-1', quantity: '1' }, { itemId: 'item-gel', quantity: '0,2' }] };
+    expect(chooseFirstSacrament(two, EXTERNAL_SACRAMENT_OPTION)).toEqual({ sacraments: [{ itemId: '', quantity: '' }], externalSacrament: true });
+    expect(chooseFirstSacrament(two, 'item-3')).toEqual({
+      sacraments: [{ itemId: 'item-3', quantity: '1' }, { itemId: 'item-gel', quantity: '0,2' }],
+      externalSacrament: false
+    });
+  });
+
+  it('needs neither a batch nor contributions', () => {
+    const form = makeForm({ externalSacrament: true, sacraments: [{ itemId: '', quantity: '' }], contributionsCollected: '' });
+    expect(validateWorkForm(form, { today: '2026-12-31' })).toEqual([]);
+    // The rest of the work is still checked.
+    expect(validateWorkForm({ ...form, totalAttendees: '' }, { today: '2026-12-31' })).toEqual(['totalAttendees']);
+  });
+
+  it('saves no batch and no contributions, and skips the quota', () => {
+    const input = buildWorkInput({
+      form: makeForm({ externalSacrament: true, contributionsCollected: '400' }),
+      churchName: 'Stella Azzurra',
+      workTypes,
+      otherLabel: 'Altro',
+      sacramentOptions: options,
+      rates
+    });
+    expect(input).toMatchObject({ externalSacrament: true, sacraments: [], contributions: { collected: 0 } });
+    const work = makeWork({ externalSacrament: true, sacraments: [], contributions: { collected: 0 } });
+    expect(workQuota(work)).toBeNull();
+    expect(summarizeWorks([work])).toMatchObject({ count: 1, quota: 0, collected: 0 });
+  });
+
+  it('is kept when the record is edited', () => {
+    const form = workToForm(makeWork({ externalSacrament: true, sacraments: [], contributions: { collected: 0 } }));
+    expect(form).toMatchObject({ externalSacrament: true, sacraments: [{ itemId: '', quantity: '' }], contributionsCollected: '' });
+  });
+});
+
+describe('church managers\' names', () => {
+  it('come from the profile: first name and surname, else the full name, else the account', () => {
+    expect(profileName({ firstName: ' Maria ', surname: 'Rossi', fullName: 'M. R.', displayName: 'mr' })).toBe('Maria Rossi');
+    expect(profileName({ fullName: 'Maria Rossi', displayName: 'mr' })).toBe('Maria Rossi');
+    expect(profileName({ displayName: 'mr' })).toBe('mr');
+    expect(profileName({})).toBe('');
+  });
+
+  it('are listed by church, alphabetically', () => {
+    const names: Record<string, string> = { a: 'Stella Azzurra', b: 'Casa Regina della Pace', c: 'céu do Panda' };
+    const sorted = sortManagersByChurch([
+      { churchIds: ['a'], name: 'Walter' },
+      { churchIds: ['c'], name: 'Ana' },
+      { churchIds: ['b'], name: 'Zeno' },
+      { churchIds: ['b'], name: 'Bruno' }
+    ], id => names[id]);
+    expect(sorted.map(manager => manager.name)).toEqual(['Bruno', 'Zeno', 'Ana', 'Walter']);
   });
 });

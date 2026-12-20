@@ -1,7 +1,7 @@
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { fetchEvent, type EventLocale } from '../lib/events';
+import { fetchEvent, type EventLocale, type EventMembership } from '../lib/events';
 import {
   deleteEventRegistration,
   fetchEventCapacity,
@@ -33,6 +33,12 @@ const statusAccent: Record<EventRegistrationStatus, string> = {
   'payment-overdue': 'border-rose-200 bg-rose-50 text-rose-800',
   rejected: 'border-red-200 bg-red-50 text-red-800',
   archived: 'border-violet-200 bg-violet-50 text-violet-800'
+};
+
+const membershipLabels: Record<EventMembership, string> = {
+  'iceflu-italia': 'membro ICEFLU Itália',
+  'iceflu-foreign': 'membro ICEFLU de igreja no exterior',
+  none: 'visitante'
 };
 
 function formatCurrency(value: number) {
@@ -144,7 +150,10 @@ export default function EventRegistrationsAdminPage() {
                 <h2 className="text-lg font-semibold text-slate-900">{registration.firstName} {registration.lastName}</h2>
                 <p className="text-sm text-slate-600">{registration.country} · {registration.church} · {registration.centerLeader}</p>
                 <p className="mt-1 text-sm text-slate-700">
-                  {registration.attendanceMode} · {registration.selectedWorks.length} trabalho(s) · {formatCurrency(registration.contribution.total)}
+                  {registration.attendanceMode}
+                  {event?.capacityMode === 'rooms' && registration.capacityBucket ? ` (${registration.capacityBucket})` : ''}
+                  {registration.membership ? ` · ${membershipLabels[registration.membership]}` : ''}
+                  {' · '}{registration.selectedWorks.length} trabalho(s) · {formatCurrency(registration.contribution.total)}
                 </p>
                 <div className="mt-2 flex flex-wrap gap-2">{leaderBadge(registration)}{paymentBadge(registration)}</div>
               </div>

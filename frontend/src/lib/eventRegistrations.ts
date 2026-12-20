@@ -3,6 +3,7 @@ import {
   Timestamp,
   Transaction,
   collection,
+  deleteField,
   doc,
   getDocs,
   limit,
@@ -15,7 +16,14 @@ import {
 import { deleteObject, getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 
 import { createConsentRecord } from './consents';
-import type { EventRecord } from './events';
+import {
+  chargesWorksByMembership,
+  EVENT_MEMBERSHIPS,
+  eventRoom,
+  membershipWorkRate,
+  type EventMembership,
+  type EventRecord
+} from './events';
 import type { LeaderApprovalDecision, RegistrationInterview } from './leaderReview';
 import { getUploadContentType, validateUploadFile } from './uploads';
 import { db, storage } from './firebase';
@@ -42,11 +50,21 @@ export type EventContributionInputs = {
   isInitiated: boolean;
   isIcefluMember: boolean;
   needsExtraLinen: boolean;
+  /** The room type, in 'rooms' capacity mode. */
+  capacityBucket?: string;
+  /** With contributions by membership. */
+  membership?: EventMembership | '';
 };
 
 export type EventContributionBreakdown = {
   nights: number;
   lodging: number;
+  /**
+   * In 'rooms' capacity mode only: meals per night, for a room type without meals or
+   * for coming to the meals alone. Events counted in total slots keep meals inside
+   * `lodging`, as the European Gathering's registrations have them.
+   */
+  meals?: number;
   spiritualWorks: number;
   extras: number;
   total: number;
@@ -66,22 +84,39 @@ export function calculateEventNightCount(checkIn?: string, checkOut?: string): n
   return diffDays > 0 ? diffDays : 0;
 }
 
-export function calculateEventContribution(event: EventRecord, values: EventContributionInputs): EventContributionBreakdown {
-  const nights = values.attendanceMode === 'spiritual' ? 0 : calculateEventNightCount(values.checkIn, values.checkOut);
-  const nightRate = values.attendanceMode === 'meals' ? event.pricing.mealsNightRate : event.pricing.lodgingNightRate;
-  const lodging = nights * nightRate;
-
+function calculateWorksContribution(event: EventRecord, values: EventContributionInputs): number {
+  if (chargesWorksByMembership(event)) {
+    return event.works
+      .filter(work => values.selectedWorks.includes(work.id))
+      .reduce((sum, work) => sum + membershipWorkRate(event.pricing.membershipRates, values.membership, work.category), 0);
+  }
   const tier = values.isIcefluMember
     ? event.pricing.worksByCount.iceflu
     : values.isInitiated
       ? event.pricing.worksByCount.initiated
       : event.pricing.worksByCount.anyone;
   const worksCount = Math.min(values.selectedWorks.length, event.works.length);
-  const spiritualWorks = tier[worksCount] ?? 0;
+  return tier[worksCount] ?? 0;
+}
 
-  const extras = values.attendanceMode === 'lodging' && values.needsExtraLinen ? event.pricing.extraLinen : 0;
+export function calculateEventContribution(event: EventRecord, values: EventContributionInputs): EventContributionBreakdown {
+  const nights = values.attendanceMode === 'spiritual' ? 0 : calculateEventNightCount(values.checkIn, values.checkOut);
+  const spiritualWorks = calculateWorksContribution(event, values);
+  const { mealsNightRate, lodgingNightRate, extraLinen } = event.pricing;
 
-  return { nights, lodging, spiritualWorks, extras, total: lodging + spiritualWorks + extras };
+  if (event.capacityMode !== 'rooms') {
+    const lodging = nights * (values.attendanceMode === 'meals' ? mealsNightRate : lodgingNightRate);
+    const extras = values.attendanceMode === 'lodging' && values.needsExtraLinen ? extraLinen : 0;
+    return { nights, lodging, spiritualWorks, extras, total: lodging + spiritualWorks + extras };
+  }
+
+  // By room type (requester's note, 2026-12-14): its price per place, meals only with a
+  // type that does not include them, extra linen only with a type without linen.
+  const room = values.attendanceMode === 'lodging' ? eventRoom(event, values.capacityBucket) : undefined;
+  const lodging = room ? nights * (room.pricePerPlace ?? lodgingNightRate) : 0;
+  const meals = values.attendanceMode === 'meals' || (room && !room.mealsIncluded) ? nights * mealsNightRate : 0;
+  const extras = room && !room.linenIncluded && values.needsExtraLinen ? extraLinen : 0;
+  return { nights, lodging, meals, spiritualWorks, extras, total: lodging + meals + spiritualWorks + extras };
 }
 
 export function calculateEventCautionDeposit(event: EventRecord, total: number): number {
@@ -138,6 +173,10 @@ export type EventRegistrationFormValues = {
   checkOut: string;
   selectedWorks: string[];
   needsExtraLinen: boolean;
+  /** The room type, in 'rooms' capacity mode ('' until chosen). */
+  capacityBucket: string;
+  /** With contributions by membership ('' until chosen). */
+  membership: EventMembership | '';
 };
 
 export type EventRegistrationValidationError =
@@ -149,17 +188,32 @@ export type EventRegistrationValidationError =
   | 'church'
   | 'centerLeader'
   | 'centerLeaderEmail'
+  | 'membership'
   | 'selectedWorks'
+  | 'room'
   | 'checkIn'
   | 'checkOut'
   | 'paymentProof'
   | 'consentDocument';
 
+/** What the event asks of a registration beyond the common fields. */
+export type EventRegistrationRequirements = {
+  /** A room type to stay in, for 'lodging' in 'rooms' capacity mode. */
+  room?: boolean;
+  /** The answer to the membership question, with contributions by membership. */
+  membership?: boolean;
+};
+
+export function eventRegistrationRequirements(event: EventRecord): EventRegistrationRequirements {
+  return { room: event.capacityMode === 'rooms', membership: chargesWorksByMembership(event) };
+}
+
 export function validateEventRegistration(
   values: EventRegistrationFormValues,
   docs: { paymentProof: File | null; consentDocument: File | null },
   existingPaths: { paymentProofPath?: string; consentDocumentPath?: string },
-  requireConsent = false
+  requireConsent = false,
+  requirements: EventRegistrationRequirements = {}
 ): EventRegistrationValidationError | null {
   if (!values.firstName.trim()) return 'firstName';
   if (!values.lastName.trim()) return 'lastName';
@@ -169,7 +223,9 @@ export function validateEventRegistration(
   if (!values.church.trim()) return 'church';
   if (!values.centerLeader.trim()) return 'centerLeader';
   if (!values.centerLeaderEmail.trim()) return 'centerLeaderEmail';
+  if (requirements.membership && !EVENT_MEMBERSHIPS.includes(values.membership as EventMembership)) return 'membership';
   if (values.selectedWorks.length === 0) return 'selectedWorks';
+  if (requirements.room && values.attendanceMode === 'lodging' && !values.capacityBucket) return 'room';
 
   if (values.attendanceMode !== 'spiritual') {
     if (!values.checkIn) return 'checkIn';
@@ -215,6 +271,7 @@ export type EventRegistrationInput = {
   selectedWorks: string[];
   needsExtraLinen: boolean;
   capacityBucket?: string;
+  membership?: EventMembership;
   identityDocumentName?: string;
   identityDocumentPath?: string;
   paymentProofName?: string;
@@ -365,6 +422,7 @@ function mapEventRegistration(id: string, eventId: string, value: unknown): Even
     selectedWorks: asStringArray(data.selectedWorks) ?? [],
     needsExtraLinen: asOptionalBoolean(data.needsExtraLinen) ?? false,
     capacityBucket: asOptionalString(data.capacityBucket),
+    membership: EVENT_MEMBERSHIPS.includes(data.membership as EventMembership) ? (data.membership as EventMembership) : undefined,
     identityDocumentName: asOptionalString(data.identityDocumentName),
     identityDocumentPath: asOptionalString(data.identityDocumentPath),
     paymentProofName: asOptionalString(data.paymentProofName),
@@ -377,6 +435,7 @@ function mapEventRegistration(id: string, eventId: string, value: unknown): Even
     contribution: {
       nights: asOptionalNumber(contribution.nights) ?? 0,
       lodging: asOptionalNumber(contribution.lodging) ?? 0,
+      meals: asOptionalNumber(contribution.meals),
       spiritualWorks: asOptionalNumber(contribution.spiritualWorks) ?? 0,
       extras: asOptionalNumber(contribution.extras) ?? 0,
       total: asOptionalNumber(contribution.total) ?? 0
@@ -481,6 +540,7 @@ export async function updateMyEventRegistration(args: {
     documents: args.documents ?? {}
   });
 
+  const bucket = bucketFor(args.event, args.input);
   const patch = removeUndefinedDeep({
     ...args.input,
     identityDocumentName: uploaded.identityDocument?.name ?? args.input.identityDocumentName,
@@ -495,7 +555,17 @@ export async function updateMyEventRegistration(args: {
     await runTransaction(db, async transaction => {
       const snap = await transaction.get(registrationDocRef);
       if (!snap.exists()) throw new Error('Registration not found.');
-      transaction.update(registrationDocRef, patch);
+      const before = snap.data();
+      const status = (asOptionalString(before.status) as EventRegistrationStatus) ?? 'pending';
+      // Moving to another room type takes a place there: check it has one, as on create.
+      if (bucket && bucket.id !== before.capacityBucket && eventStatusBlocksCapacity(status)) {
+        await assertBucketHasRoom(args.event.id, bucket, transaction);
+      }
+      transaction.update(registrationDocRef, {
+        ...patch,
+        // In 'rooms' mode, leaving the rooms (meals or works only) gives the place back.
+        ...(args.event.capacityMode === 'rooms' && !bucket && before.capacityBucket ? { capacityBucket: deleteField() } : {})
+      });
     });
 
     if (args.userId && uploaded.consentDocument) {

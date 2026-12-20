@@ -87,6 +87,9 @@ export function registrationFixture(overrides: Record<string, unknown> = {}) {
   };
 }
 
+/** The free places a new work carries (FREE_PLACES in frontend/src/lib/icefluQuota.ts). */
+export const FREE_PLACES = { threshold: 10, atMost: 1, above: 2 };
+
 /** A work record for church-1 that satisfies hasValidWorkRecord (timestamps added by the caller). */
 export function workFixture(overrides: Record<string, unknown> = {}) {
   return {
@@ -99,8 +102,11 @@ export function workFixture(overrides: Record<string, unknown> = {}) {
     attendees: { total: 20, initiated: 12 },
     sacrament: { stockId: 'stock-1', itemId: 'item-1', itemLabel: '2º grau', quantity: 0.5, unit: 'L' },
     contributions: { collected: 400 },
-    // church-1 is ICEFLU; these are the defaults, in force while catalogs/icefluQuota does not exist.
-    icefluQuota: { category: 'iceflu', sharePercent: 50, memberOfficialRate: 0, memberOtherRate: 20, visitorRate: 25 },
+    // church-1 is ICEFLU; these are the defaults, in force while catalogs/icefluQuota does not exist,
+    // with the free places every new work has carried since 2026-12-17.
+    icefluQuota: {
+      category: 'iceflu', sharePercent: 50, memberOfficialRate: 0, memberOtherRate: 20, visitorRate: 25, freePlaces: FREE_PLACES
+    },
     reviewStatus: 'pre-approved',
     ...overrides
   };

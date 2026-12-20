@@ -5,6 +5,7 @@ import {
   churchCategory,
   normalizeQuotaCatalog,
   normalizeWorkQuota,
+  FREE_PLACES,
   workQuotaForCategory,
   workQuotaPayload
 } from './icefluQuota';
@@ -51,12 +52,19 @@ describe('normalizeQuotaCatalog', () => {
 });
 
 describe('workQuotaForCategory', () => {
-  it('gives a new work the rates of its church\'s category', () => {
+  it('gives a new work the rates of its church\'s category, with the free places', () => {
+    const freePlaces = { threshold: 10, atMost: 1, above: 2 };
     expect(workQuotaForCategory(DEFAULT_QUOTA_CATALOG, 'iceflu'))
-      .toEqual({ category: 'iceflu', sharePercent: 50, memberOfficialRate: 0, memberOtherRate: 20, visitorRate: 25 });
+      .toEqual({ category: 'iceflu', sharePercent: 50, memberOfficialRate: 0, memberOtherRate: 20, visitorRate: 25, freePlaces });
     expect(workQuotaForCategory(DEFAULT_QUOTA_CATALOG, 'approaching'))
-      .toEqual({ category: 'approaching', sharePercent: 50, fardatoRate: 20, visitorRate: 25 });
+      .toEqual({ category: 'approaching', sharePercent: 50, fardatoRate: 20, visitorRate: 25, freePlaces });
     expect(workQuotaForCategory(DEFAULT_QUOTA_CATALOG, 'other')).toEqual({ category: 'other' });
+  });
+
+  it('gives each work its own copy of the free places', () => {
+    const rates = workQuotaForCategory(DEFAULT_QUOTA_CATALOG, 'iceflu');
+    if (rates.category !== 'iceflu' || !rates.freePlaces) throw new Error('expected ICEFLU rates with free places');
+    expect(rates.freePlaces).not.toBe(FREE_PLACES);
   });
 });
 
@@ -65,6 +73,15 @@ describe('normalizeWorkQuota', () => {
     const iceflu = { category: 'iceflu', sharePercent: 50, memberOfficialRate: 0, memberOtherRate: 20, visitorRate: 25 };
     expect(normalizeWorkQuota(iceflu)).toEqual(iceflu);
     expect(normalizeWorkQuota({ category: 'other' })).toEqual({ category: 'other' });
+  });
+
+  it('keeps the free places of a record saved with them, and gives none to older records', () => {
+    const freePlaces = { threshold: 10, atMost: 1, above: 2 };
+    const approaching = { category: 'approaching', sharePercent: 50, fardatoRate: 20, visitorRate: 25 };
+    expect(normalizeWorkQuota({ ...approaching, freePlaces })).toEqual({ ...approaching, freePlaces });
+    expect(normalizeWorkQuota(approaching)).toEqual(approaching);
+    // A malformed copy counts as none.
+    expect(normalizeWorkQuota({ ...approaching, freePlaces: { threshold: 10 } })).toEqual(approaching);
   });
 
   it('reads a record from before categories as legacy', () => {

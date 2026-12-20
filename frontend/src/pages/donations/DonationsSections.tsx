@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 
 import { DateInput } from '../../components/DateInput';
 import { FileUploadField } from '../../components/FileUploadField';
@@ -311,6 +311,12 @@ type DonationListProps = {
   onEdit: (donation: Donation) => void;
   onDelete: (donation: Donation) => void;
   onReview: (donation: Donation, status: WorkReviewStatus) => void;
+  /** "Invia al tesoriere per approvazione": the donation becomes definitive. */
+  onSendToTreasurer: (donation: Donation) => void;
+  /** Admins only: lets managers change a donation sent to the treasurer again. */
+  onReopen: (donation: Donation) => void;
+  /** The selected donations, in the list's order. */
+  onExport: (donations: Donation[]) => void;
 };
 
 function Figure({ label, value }: { label: string; value: ReactNode }) {
@@ -335,10 +341,23 @@ export function DonationList({
   actionError,
   onEdit,
   onDelete,
-  onReview
+  onReview,
+  onSendToTreasurer,
+  onReopen,
+  onExport
 }: DonationListProps) {
   const { locale } = useSiteLocale();
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const visible = filterDonations(donations, filter);
+  // Only what the filters show can be exported, even if more was ticked before filtering.
+  const selectedVisible = visible.filter(donation => selected.has(donation.id));
+  const allSelected = visible.length > 0 && selectedVisible.length === visible.length;
+  const toggle = (id: string) => setSelected(current => {
+    const next = new Set(current);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    return next;
+  });
   const totals = summarizeDonations(visible);
   const years = donationYears(donations);
   const reasons = donationReasonsIn(donations);
@@ -398,6 +417,26 @@ export function DonationList({
         </div>
       ) : (
         <>
+          <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
+            <label className="flex items-center gap-2 text-slate-700">
+              <input
+                type="checkbox"
+                checked={allSelected}
+                onChange={() => setSelected(allSelected ? new Set() : new Set(visible.map(donation => donation.id)))}
+              />
+              {copy.selectAll}
+            </label>
+            <span className="text-xs text-slate-500">{copy.selectedCount(selectedVisible.length)}</span>
+            <button
+              type="button"
+              disabled={selectedVisible.length === 0}
+              onClick={() => onExport(selectedVisible)}
+              className="ml-auto rounded-full border border-[color:var(--brand-green)] px-3 py-1 text-xs font-medium text-[color:var(--brand-green)] hover:bg-emerald-50 disabled:opacity-40"
+            >
+              {copy.exportExcel}
+            </button>
+          </div>
+
           <div className="grid grid-cols-2 gap-3 rounded-xl border border-[color:var(--brand-sand)] bg-[rgba(247,244,234,0.6)] p-3 text-sm sm:grid-cols-4">
             <Figure label={copy.totals} value={`${formatEuro(totals.total, numberLocale)} · ${totals.count} ${copy.donationsCount}`} />
             {reasons.map(reason => (
@@ -408,10 +447,22 @@ export function DonationList({
           <ul className="space-y-3">
             {visible.map(donation => {
               const reviewed = donation.reviewStatus === 'reviewed';
+              const sent = !!donation.finalizedAt;
               const busy = busyId === donation.id;
+              // Once sent to the treasurer, a donation is locked for managers; admins keep every action.
+              const canEdit = isAdmin || !sent;
+              const canDelete = isAdmin || (!reviewed && !sent);
               return (
                 <li key={donation.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="flex min-w-0 items-start gap-3">
+                    <input
+                      type="checkbox"
+                      className="mt-1.5"
+                      aria-label={copy.selectDonation}
+                      checked={selected.has(donation.id)}
+                      onChange={() => toggle(donation.id)}
+                    />
                     <div className="min-w-0">
                       <div className="text-lg font-semibold text-slate-900">
                         {formatEuro(donation.amount, numberLocale)}
@@ -436,13 +487,21 @@ export function DonationList({
                         </div>
                       ) : null}
                     </div>
-                    <span
-                      className={`self-start whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${
-                        reviewed ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800'
-                      }`}
-                    >
-                      {reviewed ? copy.reviewed : copy.preApproved}
-                    </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1 self-start sm:flex-col sm:items-end">
+                      <span
+                        className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${
+                          reviewed ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800'
+                        }`}
+                      >
+                        {reviewed ? copy.reviewed : copy.preApproved}
+                      </span>
+                      {sent ? (
+                        <span className="whitespace-nowrap rounded-full bg-[rgba(63,132,194,0.12)] px-2 py-0.5 text-xs font-medium text-[color:var(--brand-blue-deep)]">
+                          {copy.sentToTreasurer}
+                        </span>
+                      ) : null}
+                    </div>
                   </div>
 
                   <p className="mt-2 text-sm text-slate-700">
@@ -451,15 +510,17 @@ export function DonationList({
                   </p>
 
                   <div className="mt-3 flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => onEdit(donation)}
-                      className="rounded-full border border-slate-200 px-3 py-1 text-xs text-slate-600 hover:bg-slate-50 disabled:opacity-50"
-                    >
-                      {copy.edit}
-                    </button>
-                    {isAdmin || !reviewed ? (
+                    {canEdit ? (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => onEdit(donation)}
+                        className="rounded-full border border-slate-200 px-3 py-1 text-xs text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                      >
+                        {copy.edit}
+                      </button>
+                    ) : null}
+                    {canDelete ? (
                       <button
                         type="button"
                         disabled={busy}
@@ -467,6 +528,25 @@ export function DonationList({
                         className="rounded-full border border-red-100 px-3 py-1 text-xs text-red-500 hover:bg-red-50 disabled:opacity-50"
                       >
                         {busy ? copy.deleting : copy.delete}
+                      </button>
+                    ) : null}
+                    {!sent ? (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => onSendToTreasurer(donation)}
+                        className="rounded-full border border-[color:var(--brand-blue-deep)] px-3 py-1 text-xs font-medium text-[color:var(--brand-blue-deep)] hover:bg-[rgba(63,132,194,0.12)] disabled:opacity-50"
+                      >
+                        {copy.sendToTreasurer}
+                      </button>
+                    ) : isAdmin ? (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => onReopen(donation)}
+                        className="rounded-full border border-slate-200 px-3 py-1 text-xs text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                      >
+                        {copy.reopen}
                       </button>
                     ) : null}
                     {isAdmin ? (

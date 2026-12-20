@@ -88,8 +88,9 @@ export const copyByLocale = {
     refundHint: 'De um estoque europeu para um local: a igreja escolhida reembolsa o transporte adiantado pela Stella Azzurra. O valor aparece nas pendências da igreja, em Doações.',
     refundNoChurch: 'O estoque de destino não serve nenhuma igreja: vincule-o a uma antes de transferir, para que o reembolso do transporte tenha a quem ser cobrado.',
     transferMailTo: 'A confirmação da transferência será enviada por email ao dirigente:',
-    transferMailMissing: 'Esta igreja não tem email do dirigente na sua ficha (Igrejas): nenhuma confirmação será enviada.',
-    transferMailConfirm: '«{church}» não tem email do dirigente na sua ficha (Igrejas): a confirmação desta transferência não será enviada a ninguém.\n\nSalvar mesmo assim?',
+    transferMailToChurch: 'A ficha da igreja (Igrejas) não tem email do dirigente: a confirmação da transferência será enviada ao email da igreja:',
+    transferMailMissing: 'Esta igreja não tem email do dirigente nem email da igreja na sua ficha (Igrejas): nenhuma confirmação será enviada.',
+    transferMailConfirm: '«{church}» não tem email do dirigente nem email da igreja na sua ficha (Igrejas): a confirmação desta transferência não será enviada a ninguém.\n\nSalvar mesmo assim?',
   },
   en: {
     title: 'Sacrament',
@@ -176,8 +177,9 @@ export const copyByLocale = {
     refundHint: 'From a European stock to a local one: the chosen church refunds the transport Stella Azzurra advanced. The amount shows among the church\'s outstanding amounts, under Donations.',
     refundNoChurch: 'The destination stock serves no church: link it to one before transferring, so the transport refund has someone to charge.',
     transferMailTo: 'The transfer confirmation will be emailed to the leader:',
-    transferMailMissing: 'This church has no leader email on its record (Churches): no confirmation will be sent.',
-    transferMailConfirm: '"{church}" has no leader email on its record (Churches): nobody will receive this transfer\'s confirmation.\n\nSave anyway?',
+    transferMailToChurch: 'The church\'s record (Churches) has no leader email: the transfer confirmation will be emailed to the church\'s address:',
+    transferMailMissing: 'This church has neither a leader email nor a church email on its record (Churches): no confirmation will be sent.',
+    transferMailConfirm: '"{church}" has neither a leader email nor a church email on its record (Churches): nobody will receive this transfer\'s confirmation.\n\nSave anyway?',
   },
   es: {
     title: 'Sacramento',
@@ -264,8 +266,9 @@ export const copyByLocale = {
     refundHint: 'De un stock europeo a uno local: la iglesia elegida reembolsa el transporte adelantado por Stella Azzurra. El importe aparece entre los pendientes de la iglesia, en Donaciones.',
     refundNoChurch: 'El stock de destino no sirve a ninguna iglesia: vincúlelo a una antes de transferir, para que el reembolso del transporte tenga a quién cobrarse.',
     transferMailTo: 'La confirmación de la transferencia se enviará por email al dirigente:',
-    transferMailMissing: 'Esta iglesia no tiene email del dirigente en su ficha (Iglesias): no se enviará ninguna confirmación.',
-    transferMailConfirm: '«{church}» no tiene email del dirigente en su ficha (Iglesias): nadie recibirá la confirmación de esta transferencia.\n\n¿Guardar de todos modos?',
+    transferMailToChurch: 'La ficha de la iglesia (Iglesias) no tiene email del dirigente: la confirmación de la transferencia se enviará al email de la iglesia:',
+    transferMailMissing: 'Esta iglesia no tiene email del dirigente ni email de la iglesia en su ficha (Iglesias): no se enviará ninguna confirmación.',
+    transferMailConfirm: '«{church}» no tiene email del dirigente ni email de la iglesia en su ficha (Iglesias): nadie recibirá la confirmación de esta transferencia.\n\n¿Guardar de todos modos?',
   },
   it: {
     title: 'Sacramento',
@@ -352,8 +355,9 @@ export const copyByLocale = {
     refundHint: 'Da una scorta europea a una locale: la chiesa scelta rimborsa il trasporto anticipato da Stella Azzurra. L\'importo compare tra i sospesi della chiesa, in Donazioni.',
     refundNoChurch: 'La scorta di destinazione non serve nessuna chiesa: collegala a una prima di trasferire, così il rimborso del trasporto ha a chi essere addebitato.',
     transferMailTo: 'La conferma del trasferimento sarà inviata via email al dirigente:',
-    transferMailMissing: 'Questa chiesa non ha l\'email del dirigente nella sua scheda (Chiese): non sarà inviata nessuna conferma.',
-    transferMailConfirm: '«{church}» non ha l\'email del dirigente nella sua scheda (Chiese): nessuno riceverà la conferma di questo trasferimento.\n\nSalvare comunque?',
+    transferMailToChurch: 'Nella scheda della chiesa (Chiese) manca l\'email del dirigente: la conferma del trasferimento sarà inviata all\'email della chiesa:',
+    transferMailMissing: 'Questa chiesa non ha né l\'email del dirigente né l\'email della chiesa nella sua scheda (Chiese): non sarà inviata nessuna conferma.',
+    transferMailConfirm: '«{church}» non ha né l\'email del dirigente né l\'email della chiesa nella sua scheda (Chiese): nessuno riceverà la conferma di questo trasferimento.\n\nSalvare comunque?',
   },
 } as const;
 

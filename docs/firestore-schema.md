@@ -120,7 +120,9 @@ Comportamento, permissoes e limitacoes: [work-records.md](work-records.md).
   expressoes das regras (ver [work-records.md](work-records.md), decisao 19)
 - sacrament?: o mesmo objeto, um so lote, nos registros gravados antes; o app o le como lista de um e grava
   `sacraments` (removendo `sacrament`) no proximo salvamento. Um registro nunca tem os dois
-- contributions: { collected } em euros. A quota ICEFLU Brasil e derivada e nao gravada; o antigo
+- externalSacrament?: `true` (nunca `false`) desde 2026-12-19, "Sacramento di altra provenienza": Daime de fora dos
+  estoques ICEFLU. O registro nao tem `sacrament`, `sacraments` nem `contributions`, nada e baixado e nao ha quota
+- contributions: { collected } em euros (ausente com `externalSacrament`). A quota ICEFLU Brasil e derivada e nao gravada; o antigo
   `icefluBrazilQuota` digitado (incluia o feitio) saiu com a reuniao de 2026-10-20. Registros
   anteriores a dezembro de 2026 podem ter ainda `venueCost` (custo da estrutura), que nao conta
   mais e some no proximo salvamento
@@ -130,13 +132,17 @@ Comportamento, permissoes e limitacoes: [work-records.md](work-records.md).
   - `{ category: 'iceflu', sharePercent, memberOfficialRate, memberOtherRate, visitorRate }`
   - `{ category: 'approaching', sharePercent, fardatoRate, visitorRate }` (`initiated` sao os fardados)
   - `{ category: 'other' }`: igreja nao ICEFLU, sem quota
-  Quota devida = maior entre collected x sharePercent% e o minimo: initiated x tarifa (membro no calendario
-  oficial ou fora dele, ou fardado) + visitatori x visitorRate.
+  Desde 2026-12-19 as duas primeiras levam tambem `freePlaces: { threshold: 10, atMost: 1, above: 2 }` (gratuidades:
+  uma ate 10 participantes, duas acima); registros anteriores nao tem e nao recebem gratuidades.
+  Quota devida = maior entre collected x sharePercent% e o minimo: (initiated - gratuidades, nunca abaixo de 0) x
+  tarifa (membro no calendario oficial ou fora dele, ou fardado) + visitatori x visitorRate.
   Registros anteriores, sem `category`: { sharePercent, memberRate, visitorRate } (no calendario oficial
   membros x memberRate + visitatori x visitorRate, fora dele total x visitorRate), ou ainda { sharePercent,
   minimumPerPerson }, lido como visitorRate com memberRate 20 e gravado na forma { sharePercent, memberRate,
   visitorRate } no proximo salvamento. Esses registros nao entram nos valores pendentes de Doacoes
 - reviewStatus: `pre-approved` | `reviewed`; reviewedAt?, reviewedBy? (so quando `reviewed`)
+- finalizedAt?, finalizedBy?: "Approva definitivamente" (desde 2026-12-19), carimbados por quem aprova; depois disso
+  os gestores nao editam nem excluem o registro, admins sim e podem remover os dois campos
 - createdBy, createdAt, updatedBy, updatedAt
 - Efeito colateral: a Cloud Function `onWorkSacramentChange` mantem uma saida por lote em
   `sacramentTransactions/work-{workId}` (o primeiro, ou o `sacrament` antigo) e `work-{workId}-2` (o segundo),
@@ -162,6 +168,9 @@ comportamento e limitacoes: [iceflu-donations.md](iceflu-donations.md).
 - receiptPath, receiptName: arquivo em Storage `churches/{churchId}/donations/{donationId}/receipt-*`
   (contabile della banca ou ricevuta del destinatario; PDF/JPG/PNG ate 10 MB; nao sobrescrevivel)
 - reviewStatus: `pre-approved` | `reviewed`; reviewedAt?, reviewedBy?
+- finalizedAt?, finalizedBy?: "Invia al tesoriere per approvazione" (desde 2026-12-19). Trava a doacao e o comprovante
+  para os gestores; a Cloud Function `onDonationSentToTreasurer` escreve a amministrazione.iceflu@santodaime.it.
+  Admins podem remover os dois campos
 - createdBy, createdAt, updatedBy, updatedAt
 
 ### churchManagers/{uid}
@@ -314,14 +323,24 @@ Fase 1 (`eventadmin`) **entregue**; o restante ainda **nao existe** (verdade de 
   `validateEventInput`, CRUD. Regras: `read` se `isEventAdmin()` ou `status=='published'`;
   `write` se `isEventAdmin()`. Subcolecoes `registrations`/`capacity` ficam para a Fase 4c.
 - title: { pt, en, es, it }; slug; status: `draft|published|closed|archived`; kind: `single|multi`
-- capacityMode: `total|rooms`; totalSlots; rooms: [{ name, capacity }]
+- capacityMode: `total|rooms`; totalSlots; rooms: [{ name, capacity, pricePerPlace?, mealsIncluded?, linenIncluded? }].
+  Desde 2026-12-14 cada tipo de quarto tem preco por vaga e por noite (substitui `lodgingNightRate`, exigido pelo
+  formulario) e diz se inclui alimentacao e roupa de cama: `mealsNightRate` so se cobra nos tipos sem alimentacao
+  (e de quem vem so as refeicoes), o extra de roupa de cama so se oferece nos tipos sem ela. Nomes unicos (cada
+  tipo e um bucket de `capacity`)
 - cautionDepositRate (0..1, default 0.30); payment: { beneficiary, iban, swift, causale }
-- works: [{ id, label{pt,en,es,it}, dateTime }]; pricing: { lodgingNightRate, mealsNightRate,
-  extraLinen, worksByCount: { anyone[], initiated[], iceflu[] } }
+- works: [{ id, label{pt,en,es,it}, dateTime, category?: `cura|official` }]; pricing: { lodgingNightRate, mealsNightRate,
+  extraLinen, worksByCount: { anyone[], initiated[], iceflu[] }, worksMode?: `byCount|byMembership`,
+  membershipRates?: { italia: { cura, official }, foreign: { cura, official }, visitor } }. Com `byMembership`
+  (desde 2026-12-14, trabalhos da Stella Azzurra) cada trabalho escolhido custa a tarifa da sua `category` para o
+  vinculo declarado na inscricao; o visitante paga `visitor` por qualquer trabalho
 - checkInSuggested, checkOutSuggested, registrationOpensAt, registrationClosesAt; createdBy
 - Subcolecoes (Fase 4c.2 — regras + CRUD entregues; falta o renderer 4c.3):
   - `events/{eventId}/registrations/{regId}`: mesmos campos de `europeanGatheringRegistrations`
-    hoje + `eventId` + `capacityBucket`. Regra: dono enquanto `pending` + eventadmin.
+    hoje + `eventId` + `capacityBucket` (no modo `rooms`, o tipo de quarto escolhido; o dono pode troca-lo
+    enquanto `pending` desde 2026-12-19) + `membership?`: `iceflu-italia|iceflu-foreign|none` (eventos `byMembership`;
+    `isIcefluMember` segue a resposta). `contribution.meals?` (so no modo `rooms`): a alimentacao, que nos eventos
+    por vagas totais continua dentro de `lodging`. Regra: dono enquanto `pending` + eventadmin.
   - `events/{eventId}/capacity/{bucket}`: espelha `europeanGatheringRooms`
     (`capacity/reserved/available/updatedAt`); `capacityMode:'total'` usa bucket `total`, `rooms`
     usa um bucket por quarto. Leitura publica; escrita com invariante (ver hardening em

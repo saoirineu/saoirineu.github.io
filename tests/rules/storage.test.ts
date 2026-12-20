@@ -41,6 +41,8 @@ const reviewedReceipt = 'churches/church-1/donations/don-reviewed/receipt-1-boni
 const replacedReceipt = 'churches/church-1/donations/don-reviewed/receipt-0-old.pdf';
 const pendingReceipt = 'churches/church-1/donations/don-pre/receipt-1-bonifico.pdf';
 const otherChurchReceipt = 'churches/church-2/donations/don-other/receipt-1.pdf';
+// Pending review, but already sent to the treasurer.
+const sentReceipt = 'churches/church-1/donations/don-sent/receipt-1-bonifico.pdf';
 
 beforeAll(async () => {
   testEnv = await createTestEnvironment();
@@ -75,9 +77,12 @@ beforeEach(async () => {
     await setDoc(doc(db, 'churchManagers', MANAGER.uid), { churchIds: ['church-1'], churchNames: ['Stella Azzurra'] });
     await setDoc(doc(db, 'icefluDonations', 'don-pre'), donationFixture('don-pre'));
     await setDoc(doc(db, 'icefluDonations', 'don-reviewed'), donationFixture('don-reviewed', { reviewStatus: 'reviewed' }));
+    await setDoc(doc(db, 'icefluDonations', 'don-sent'), donationFixture('don-sent', {
+      receiptPath: sentReceipt, finalizedAt: new Date(), finalizedBy: MANAGER.uid
+    }));
 
     const storage = context.storage();
-    for (const path of [reviewedReceipt, replacedReceipt, pendingReceipt, otherChurchReceipt]) {
+    for (const path of [reviewedReceipt, replacedReceipt, pendingReceipt, otherChurchReceipt, sentReceipt]) {
       await uploadBytes(ref(storage, path), PDF, pdfMeta);
     }
     await uploadBytes(ref(storage, aliceIdDoc), PDF, pdfMeta);
@@ -235,6 +240,11 @@ describe('guard — donation receipts are church-scoped', () => {
     await assertSucceeds(deleteObject(ref(as(MANAGER), replacedReceipt)));
     await assertSucceeds(deleteObject(ref(as(MANAGER), pendingReceipt)));
     await assertSucceeds(deleteObject(ref(as(ADMIN), reviewedReceipt)));
+  });
+
+  it('[guard] nor the receipt of a donation sent to the treasurer', async () => {
+    await assertFails(deleteObject(ref(as(MANAGER), sentReceipt)));
+    await assertSucceeds(deleteObject(ref(as(ADMIN), sentReceipt)));
   });
 
   it('[guard] receipts cannot be overwritten in place', async () => {

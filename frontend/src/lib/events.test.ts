@@ -51,8 +51,33 @@ describe('validateEventInput', () => {
   it('validates room capacity', () => {
     expect(validateEventInput(baseInput({ capacityMode: 'rooms', totalSlots: undefined, rooms: [] }))).toBe('capacity');
     expect(
-      validateEventInput(baseInput({ capacityMode: 'rooms', totalSlots: undefined, rooms: [{ name: 'A', capacity: 6 }] }))
+      validateEventInput(baseInput({ capacityMode: 'rooms', totalSlots: undefined, rooms: [{ name: 'A', capacity: 6, pricePerPlace: 40 }] }))
     ).toBeNull();
+    // Each type is its own capacity bucket, so names cannot repeat.
+    expect(validateEventInput(baseInput({
+      capacityMode: 'rooms', totalSlots: undefined, rooms: [{ name: 'A', capacity: 6, pricePerPlace: 40 }, { name: 'A', capacity: 2, pricePerPlace: 30 }]
+    }))).toBe('capacity');
+  });
+
+  it('needs a price per place for every room type (requester\'s note, 2026-12-14)', () => {
+    const rooms = (pricePerPlace?: number) => baseInput({ capacityMode: 'rooms', totalSlots: undefined, rooms: [{ name: 'A', capacity: 6, pricePerPlace }] });
+    expect(validateEventInput(rooms())).toBe('pricing');
+    expect(validateEventInput(rooms(-1))).toBe('pricing');
+    expect(validateEventInput(rooms(0))).toBeNull();
+  });
+
+  it('with contributions by membership, needs every rate and every work\'s category', () => {
+    const rates = { italia: { cura: 30, official: 20 }, foreign: { cura: 40, official: 25 }, visitor: 50 };
+    const byMembership = (overrides: Partial<EventInput> = {}, membershipRates = rates) => baseInput({
+      works: [{ id: 'w1', label: { pt: '', en: 'Work', es: '', it: '' }, dateTime: '2026-09-25T19:00', category: 'cura' }],
+      pricing: { ...baseInput().pricing, worksMode: 'byMembership', membershipRates },
+      ...overrides
+    });
+    expect(validateEventInput(byMembership())).toBeNull();
+    expect(validateEventInput(byMembership({
+      works: [{ id: 'w1', label: { pt: '', en: 'Work', es: '', it: '' }, dateTime: '2026-09-25T19:00' }]
+    }))).toBe('workCategory');
+    expect(validateEventInput(byMembership({}, { ...rates, visitor: -1 }))).toBe('pricing');
   });
 
   it('validates the caution deposit range', () => {

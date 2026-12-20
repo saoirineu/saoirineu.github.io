@@ -478,3 +478,33 @@ now wraps it with timestamps/comments/consent. `functions/src/leaderDecision.tes
 rejected→terminal-not-approval, interview decisions→awaiting+not-terminal, phase-2 requires a
 pending interview, phase-2 approved→terminal/rejected→not, invalid/empty rejected, comment-only.
 (Test files compile into `functions/lib/`; harmless in deploy.)
+
+## 8. Room types and contributions by membership (requester's note, 2026-12-14) — DONE
+
+Asked for the Slovenia works and Stella Azzurra's events
+([the note](reunioes/2026-12-19-gathering-info)). Fields in
+[firestore-schema.md](firestore-schema.md) under `events/{eventId}`.
+
+- **Room types** (`capacityMode: 'rooms'`): each row has a name, places, a price per place
+  (per night, like the general *Hospedagem* it replaces; to confirm with the requester), and
+  whether meals and sheets/towels are included. The admin form hides *Hospedagem* in this mode,
+  requires every price, and lists under *Alimentação* and *Extra* the types they apply to. Old
+  types without a price open with the general rate filled in.
+- **Registration by room type**: lodging asks for the type, showing its price, inclusions and
+  places left (a full type is disabled, except the one the registration already holds).
+  Contribution = nights × price per place, plus nights × meals for a type without meals, plus
+  extra linen only for a type without linen. Meals for coming to the meals alone go in the
+  same new `contribution.meals`. Events counted in total slots are worked out as before.
+  Changing the type checks the new one has a place, as on create; leaving lodging gives the
+  place back (`capacityBucket` removed). The owner may now edit `capacityBucket` while
+  pending, which they could already set on create.
+- **Contributions by membership** (`pricing.worksMode: 'byMembership'`): the registration asks
+  "Sono membro ICEFLU Italia / membro ICEFLU di una chiesa estera / non sono membro ICEFLU"
+  (`membership`, required; `isIcefluMember` follows it) instead of the ICEFLU checkbox. Each
+  chosen work costs the rate for its `category` (`cura` or `official`, required on every work in
+  this mode) and the participant's membership; visitors pay one rate for any work. The price
+  table shows the five rates. Events charged by count (the European Gathering's table) are
+  unchanged.
+- **Not done**: the leader's and the administration's review pages still show the total only
+  (they get neither the room nor the membership answer); the admin registrations list shows
+  both.

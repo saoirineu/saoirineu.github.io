@@ -73,8 +73,15 @@ export type Work = {
    */
   sacraments: WorkSacrament[];
   /**
+   * The work used Daime from outside the ICEFLU stocks ("Sacramento di altra provenienza",
+   * requester's note of 2026-12-17): no batch, nothing deducted, no contributions and no
+   * ICEFLU Brazil quota.
+   */
+  externalSacrament: boolean;
+  /**
    * EUR. The ICEFLU share is derived, never stored. Records saved before December 2026 may
-   * still hold a `venueCost`; it no longer counts and is dropped at their next save.
+   * still hold a `venueCost`; it no longer counts and is dropped at their next save. A work
+   * with `externalSacrament` stores none, read here as 0.
    */
   contributions: { collected: number };
   /**
@@ -85,13 +92,23 @@ export type Work = {
   reviewStatus: WorkReviewStatus;
   reviewedAt?: Timestamp;
   reviewedBy?: string;
+  /**
+   * Set when the church's manager approves the record definitively ("Approva
+   * definitivamente", 2026-12-17): from then on managers can neither edit nor delete it.
+   * Admins can still edit it, and reopen it by clearing these.
+   */
+  finalizedAt?: Timestamp;
+  finalizedBy?: string;
   createdBy?: string;
   createdAt?: Timestamp;
   updatedBy?: string;
   updatedAt?: Timestamp;
 };
 
-export type WorkInput = Omit<Work, 'id' | 'reviewStatus' | 'reviewedAt' | 'reviewedBy' | 'createdBy' | 'createdAt' | 'updatedBy' | 'updatedAt'>;
+export type WorkInput = Omit<
+  Work,
+  'id' | 'reviewStatus' | 'reviewedAt' | 'reviewedBy' | 'finalizedAt' | 'finalizedBy' | 'createdBy' | 'createdAt' | 'updatedBy' | 'updatedAt'
+>;
 
 const worksRef = collection(db, 'trabalhos');
 const churchesRef = collection(db, 'churches');
@@ -147,6 +164,7 @@ function mapWork(id: string, value: unknown): Work {
       initiated: asOptionalNumber(attendees.initiated) ?? 0
     },
     sacraments: mapWorkSacraments(data),
+    externalSacrament: data.externalSacrament === true,
     contributions: {
       collected: asOptionalNumber(contributions.collected) ?? 0
     },
@@ -154,6 +172,8 @@ function mapWork(id: string, value: unknown): Work {
     reviewStatus: data.reviewStatus === 'reviewed' ? 'reviewed' : 'pre-approved',
     reviewedAt: asOptionalTimestamp(data.reviewedAt) ?? undefined,
     reviewedBy: asOptionalString(data.reviewedBy),
+    finalizedAt: asOptionalTimestamp(data.finalizedAt) ?? undefined,
+    finalizedBy: asOptionalString(data.finalizedBy),
     createdBy: asOptionalString(data.createdBy),
     createdAt: asOptionalTimestamp(data.createdAt) ?? undefined,
     updatedBy: asOptionalString(data.updatedBy),
@@ -191,11 +211,13 @@ function workPayload(input: WorkInput) {
     workTypeLabel: input.workTypeLabel,
     officialCalendar: input.officialCalendar,
     attendees: { total: input.attendees.total, initiated: input.attendees.initiated },
-    contributions: {
-      collected: input.contributions.collected
-    },
     icefluQuota: workQuotaPayload(input.icefluQuota)
   };
+}
+
+/** A work with Daime from outside the ICEFLU stocks has no contributions, and no batches. */
+function contributionsPayload(input: WorkInput) {
+  return input.externalSacrament ? undefined : { collected: input.contributions.collected };
 }
 
 function sacramentPayload(sacrament: WorkSacrament) {
@@ -214,7 +236,9 @@ export async function createWork(input: WorkInput, uid: string) {
     workTypeOther: input.workTypeOther || undefined,
     venueText: input.venueText || undefined,
     hymnalText: input.hymnalText || undefined,
-    sacraments: input.sacraments.length ? input.sacraments.map(sacramentPayload) : undefined,
+    externalSacrament: input.externalSacrament || undefined,
+    contributions: contributionsPayload(input),
+    sacraments: !input.externalSacrament && input.sacraments.length ? input.sacraments.map(sacramentPayload) : undefined,
     reviewStatus: 'pre-approved' satisfies WorkReviewStatus,
     createdBy: uid,
     createdAt: serverTimestamp(),
@@ -235,7 +259,9 @@ export async function updateWork(id: string, input: WorkInput, options: { uid: s
     workTypeOther: input.workTypeOther || deleteField(),
     venueText: input.venueText || deleteField(),
     hymnalText: input.hymnalText || deleteField(),
-    sacraments: input.sacraments.length ? input.sacraments.map(sacramentPayload) : deleteField(),
+    externalSacrament: input.externalSacrament || deleteField(),
+    contributions: contributionsPayload(input) ?? deleteField(),
+    sacraments: !input.externalSacrament && input.sacraments.length ? input.sacraments.map(sacramentPayload) : deleteField(),
     // An older record's single batch is now the list's first.
     sacrament: deleteField(),
     updatedBy: options.uid,
@@ -257,6 +283,29 @@ export async function setWorkReviewStatus(id: string, status: WorkReviewStatus, 
     reviewStatus: status,
     reviewedAt: reviewed ? serverTimestamp() : deleteField(),
     reviewedBy: reviewed ? uid : deleteField(),
+    updatedBy: uid,
+    updatedAt: serverTimestamp()
+  });
+}
+
+/**
+ * The manager's definitive approval: the record is locked for managers from then on. Only
+ * the approval is written, so it keeps an admin's review.
+ */
+export async function finalizeWork(id: string, uid: string) {
+  return updateDoc(doc(worksRef, id), {
+    finalizedAt: serverTimestamp(),
+    finalizedBy: uid,
+    updatedBy: uid,
+    updatedAt: serverTimestamp()
+  });
+}
+
+/** Admins only: lifts the definitive approval, so the church's managers can correct the record. */
+export async function reopenWork(id: string, uid: string) {
+  return updateDoc(doc(worksRef, id), {
+    finalizedAt: deleteField(),
+    finalizedBy: deleteField(),
     updatedBy: uid,
     updatedAt: serverTimestamp()
   });

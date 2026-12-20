@@ -39,6 +39,9 @@ export const LEGACY_DONATION_REASONS: LegacyDonationReason[] = ['feitio', 'membe
 export const ALL_DONATION_REASONS: DonationReason[] = [...DONATION_REASONS, ...LEGACY_DONATION_REASONS];
 export const DONATION_METHODS: DonationMethod[] = ['bank-transfer', 'in-person'];
 
+/** Where the approval request goes (the same constant sits in functions/src/treasurerMail.ts). */
+export const TREASURER_EMAIL = 'amministrazione.iceflu@santodaime.it';
+
 export function isCurrentDonationReason(reason: unknown): reason is CurrentDonationReason {
   return DONATION_REASONS.includes(reason as CurrentDonationReason);
 }
@@ -63,6 +66,13 @@ export type Donation = {
   reviewStatus: WorkReviewStatus;
   reviewedAt?: Timestamp;
   reviewedBy?: string;
+  /**
+   * Sent to the treasurer for approval ("Invia al tesoriere per approvazione", requester's
+   * note of 2026-12-17): from then on managers can neither change nor delete it, and
+   * onDonationSentToTreasurer has emailed TREASURER_EMAIL. Admins can lift it.
+   */
+  finalizedAt?: Timestamp;
+  finalizedBy?: string;
   createdBy?: string;
   createdAt?: Timestamp;
   updatedBy?: string;
@@ -95,6 +105,8 @@ function mapDonation(id: string, value: unknown): Donation {
     reviewStatus: data.reviewStatus === 'reviewed' ? 'reviewed' : 'pre-approved',
     reviewedAt: asOptionalTimestamp(data.reviewedAt) ?? undefined,
     reviewedBy: asOptionalString(data.reviewedBy),
+    finalizedAt: asOptionalTimestamp(data.finalizedAt) ?? undefined,
+    finalizedBy: asOptionalString(data.finalizedBy),
     createdBy: asOptionalString(data.createdBy),
     createdAt: asOptionalTimestamp(data.createdAt) ?? undefined,
     updatedBy: asOptionalString(data.updatedBy),
@@ -212,6 +224,26 @@ export async function setDonationReviewStatus(id: string, status: WorkReviewStat
     reviewStatus: status,
     reviewedAt: reviewed ? serverTimestamp() : deleteField(),
     reviewedBy: reviewed ? uid : deleteField(),
+    updatedBy: uid,
+    updatedAt: serverTimestamp()
+  });
+}
+
+/** Sends the donation to the treasurer: it becomes definitive, and the treasurer is emailed. */
+export async function sendDonationToTreasurer(id: string, uid: string) {
+  return updateDoc(doc(donationsRef, id), {
+    finalizedAt: serverTimestamp(),
+    finalizedBy: uid,
+    updatedBy: uid,
+    updatedAt: serverTimestamp()
+  });
+}
+
+/** Admins only: lets the church's managers change the donation again. */
+export async function reopenDonation(id: string, uid: string) {
+  return updateDoc(doc(donationsRef, id), {
+    finalizedAt: deleteField(),
+    finalizedBy: deleteField(),
     updatedBy: uid,
     updatedAt: serverTimestamp()
   });

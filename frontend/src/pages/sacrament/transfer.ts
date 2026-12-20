@@ -82,17 +82,31 @@ export function chargedChurch(candidates: ChurchRef[], pickedId: string): Church
 }
 
 /**
- * The church whose leader a transfer cannot tell: the one charged for the transport, when its
- * record (Chiese) has no leader email. Only a transfer with a refund (European to local) sends
- * a confirmation, so the others never have one missing.
+ * Where onSacramentTransferEntry sends a transfer's confirmation: the leader's email on the
+ * church's record (Chiese), or else the church's own email (requester's note, 2026-12-14).
+ * functions/src/transferMail.ts (transferRecipient) chooses the same way.
  */
-export function churchMissingLeaderEmail(
+export function transferMailRecipient(
+  church: Pick<ChurchInfo, 'leaderEmail' | 'churchEmail'> | undefined,
+): { email: string; to: 'leader' | 'church' } | undefined {
+  const leader = church?.leaderEmail?.trim();
+  if (leader) return { email: leader, to: 'leader' };
+  const own = church?.churchEmail?.trim();
+  return own ? { email: own, to: 'church' } : undefined;
+}
+
+/**
+ * The church a transfer cannot tell: the one charged for the transport, when its record
+ * (Chiese) has neither a leader email nor a church email. Only a transfer with a refund
+ * (European to local) sends a confirmation, so the others never have one missing.
+ */
+export function churchWithoutMailAddress(
   refund: TransportReimbursement | undefined,
   churches: ChurchInfo[],
 ): ChurchRef | undefined {
   if (!refund) return undefined;
   const church = churches.find(candidate => candidate.id === refund.churchId);
-  return church?.leaderEmail?.trim() ? undefined : { id: refund.churchId, name: church?.name ?? refund.churchName ?? refund.churchId };
+  return transferMailRecipient(church) ? undefined : { id: refund.churchId, name: church?.name ?? refund.churchName ?? refund.churchId };
 }
 
 /** The refund for a quantity of this batch, at the rates in force. */

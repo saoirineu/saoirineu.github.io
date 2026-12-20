@@ -54,6 +54,24 @@ export type QuotaCatalog = {
 };
 
 /**
+ * Free places ("gratuità") at a work, from the requester's note of 2026-12-17: one when at
+ * most `threshold` people take part, two above that. They are taken off the members (or
+ * fardados) charged the minimum, never below none. Fixed, not admin-editable; each new work
+ * keeps a copy in its rates, so records made before carry none and keep their amounts.
+ */
+export type FreePlaces = {
+  /** The largest group that gets `atMost` free places. */
+  threshold: number;
+  /** Free places for up to `threshold` participants. */
+  atMost: number;
+  /** Free places above `threshold` participants. */
+  above: number;
+};
+
+/** firestore.rules (currentWorkQuota) repeats these values. */
+export const FREE_PLACES: FreePlaces = { threshold: 10, atMost: 1, above: 2 };
+
+/**
  * From the December 2026 notes, used until an admin saves other amounts. firestore.rules
  * (currentWorkQuota, hasValidReimbursement) repeats these values.
  */
@@ -71,8 +89,8 @@ export const DEFAULT_QUOTA_CATALOG: QuotaCatalog = {
  * works used: outside it every participant paid the visitor rate.
  */
 export type WorkQuotaRates =
-  | { category: 'iceflu'; sharePercent: number; memberOfficialRate: number; memberOtherRate: number; visitorRate: number }
-  | { category: 'approaching'; sharePercent: number; fardatoRate: number; visitorRate: number }
+  | { category: 'iceflu'; sharePercent: number; memberOfficialRate: number; memberOtherRate: number; visitorRate: number; freePlaces?: FreePlaces }
+  | { category: 'approaching'; sharePercent: number; fardatoRate: number; visitorRate: number; freePlaces?: FreePlaces }
   | { category: 'other' }
   | { category: 'legacy'; sharePercent: number; memberRate: number; visitorRate: number };
 
@@ -110,11 +128,21 @@ export function normalizeQuotaCatalog(value: unknown): QuotaCatalog {
   };
 }
 
-/** The rates a new work of a church in this category takes. */
+/** The rates a new work of a church in this category takes, free places included. */
 export function workQuotaForCategory(catalog: QuotaCatalog, category: ChurchCategory): WorkQuotaRates {
-  if (category === 'iceflu') return { category, sharePercent: catalog.sharePercent, ...catalog.iceflu };
-  if (category === 'approaching') return { category, sharePercent: catalog.sharePercent, ...catalog.approaching };
+  const freePlaces = { ...FREE_PLACES };
+  if (category === 'iceflu') return { category, sharePercent: catalog.sharePercent, ...catalog.iceflu, freePlaces };
+  if (category === 'approaching') return { category, sharePercent: catalog.sharePercent, ...catalog.approaching, freePlaces };
   return { category: 'other' };
+}
+
+/** The free places a record carries, if it was saved since they exist (2026-12-17). */
+function normalizeFreePlaces(value: unknown): FreePlaces | undefined {
+  const data = asRecord(value);
+  const threshold = asOptionalNumber(data.threshold);
+  const atMost = asOptionalNumber(data.atMost);
+  const above = asOptionalNumber(data.above);
+  return threshold === undefined || atMost === undefined || above === undefined ? undefined : { threshold, atMost, above };
 }
 
 /**
@@ -127,6 +155,7 @@ export function normalizeWorkQuota(value: unknown): WorkQuotaRates {
   const data = asRecord(value);
   const share = amountOr(data.sharePercent, DEFAULT_QUOTA_CATALOG.sharePercent);
   if (data.category === 'other') return { category: 'other' };
+  const freePlaces = normalizeFreePlaces(data.freePlaces);
   if (data.category === 'iceflu') {
     const defaults = DEFAULT_QUOTA_CATALOG.iceflu;
     return {
@@ -134,7 +163,8 @@ export function normalizeWorkQuota(value: unknown): WorkQuotaRates {
       sharePercent: share,
       memberOfficialRate: amountOr(data.memberOfficialRate, defaults.memberOfficialRate),
       memberOtherRate: amountOr(data.memberOtherRate, defaults.memberOtherRate),
-      visitorRate: amountOr(data.visitorRate, defaults.visitorRate)
+      visitorRate: amountOr(data.visitorRate, defaults.visitorRate),
+      ...(freePlaces ? { freePlaces } : {})
     };
   }
   if (data.category === 'approaching') {
@@ -143,7 +173,8 @@ export function normalizeWorkQuota(value: unknown): WorkQuotaRates {
       category: 'approaching',
       sharePercent: share,
       fardatoRate: amountOr(data.fardatoRate, defaults.fardatoRate),
-      visitorRate: amountOr(data.visitorRate, defaults.visitorRate)
+      visitorRate: amountOr(data.visitorRate, defaults.visitorRate),
+      ...(freePlaces ? { freePlaces } : {})
     };
   }
   return {

@@ -4,7 +4,8 @@ import { DEFAULT_QUOTA_CATALOG } from '../../lib/icefluQuota';
 import { refundForQuantity, stockScopeOf, type SacramentItem, type SacramentStock } from '../../lib/sacrament';
 import {
   chargedChurch,
-  churchMissingLeaderEmail,
+  churchWithoutMailAddress,
+  transferMailRecipient,
   destinationChoice,
   destinationStockOptions,
   exitDestinationLabel,
@@ -160,16 +161,27 @@ describe('the transport refund', () => {
     expect(refundChurches(europe, to('s-torino'), all, churches)).toEqual([]);
   });
 
-  it('names the charged church when its record has no leader email to send the confirmation to', () => {
+  it('names the charged church when its record has no address to send the confirmation to', () => {
     const refund = { churchId: 'c1', churchName: 'Céu do Norte', quantity: 2, unit: 'L' as const, rate: 100, amount: 200 };
     const withEmail = [{ id: 'c1', name: 'Céu do Norte (renamed)', leaderEmail: 'lider@example.org' }];
-    expect(churchMissingLeaderEmail(refund, withEmail)).toBeUndefined();
-    expect(churchMissingLeaderEmail(refund, [{ ...withEmail[0], leaderEmail: '  ' }])).toEqual({ id: 'c1', name: 'Céu do Norte (renamed)' });
-    expect(churchMissingLeaderEmail(refund, [{ id: 'c1', name: 'Céu do Norte (renamed)' }])).toEqual({ id: 'c1', name: 'Céu do Norte (renamed)' });
+    expect(churchWithoutMailAddress(refund, withEmail)).toBeUndefined();
+    // The church's own email stands in for a missing leader email.
+    expect(churchWithoutMailAddress(refund, [{ id: 'c1', name: 'Céu do Norte', churchEmail: 'igreja@example.org' }])).toBeUndefined();
+    expect(churchWithoutMailAddress(refund, [{ ...withEmail[0], leaderEmail: '  ' }])).toEqual({ id: 'c1', name: 'Céu do Norte (renamed)' });
+    expect(churchWithoutMailAddress(refund, [{ id: 'c1', name: 'Céu do Norte (renamed)', churchEmail: ' ' }])).toEqual({ id: 'c1', name: 'Céu do Norte (renamed)' });
     // A church missing from the list is named as the refund recorded it.
-    expect(churchMissingLeaderEmail(refund, [])).toEqual({ id: 'c1', name: 'Céu do Norte' });
+    expect(churchWithoutMailAddress(refund, [])).toEqual({ id: 'c1', name: 'Céu do Norte' });
     // No refund: not European to local, so no confirmation is due.
-    expect(churchMissingLeaderEmail(undefined, [])).toBeUndefined();
+    expect(churchWithoutMailAddress(undefined, [])).toBeUndefined();
+  });
+
+  it('sends the confirmation to the leader, or else to the church', () => {
+    expect(transferMailRecipient({ leaderEmail: ' lider@example.org ', churchEmail: 'igreja@example.org' }))
+      .toEqual({ email: 'lider@example.org', to: 'leader' });
+    expect(transferMailRecipient({ leaderEmail: '', churchEmail: 'igreja@example.org' }))
+      .toEqual({ email: 'igreja@example.org', to: 'church' });
+    expect(transferMailRecipient({})).toBeUndefined();
+    expect(transferMailRecipient(undefined)).toBeUndefined();
   });
 
   it('charges the church picked, or the only one', () => {

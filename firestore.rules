@@ -192,22 +192,27 @@ service cloud.firestore {
     }
 
     // The rates a new work of a church in this category must carry. Non-ICEFLU churches owe nothing.
+    // Since 2026-12-17 they include the free places (one up to 10 participants, two above),
+    // fixed here as in FREE_PLACES (frontend/src/lib/icefluQuota.ts).
     function currentWorkQuota(category) {
       let current = quotaCatalog();
+      let freePlaces = { 'threshold': 10, 'atMost': 1, 'above': 2 };
       return category == 'iceflu'
         ? {
             'category': 'iceflu',
             'sharePercent': current.get('sharePercent', 50),
             'memberOfficialRate': current.get(['iceflu', 'memberOfficialRate'], 0),
             'memberOtherRate': current.get(['iceflu', 'memberOtherRate'], 20),
-            'visitorRate': current.get(['iceflu', 'visitorRate'], 25)
+            'visitorRate': current.get(['iceflu', 'visitorRate'], 25),
+            'freePlaces': freePlaces
           }
         : category == 'approaching'
           ? {
               'category': 'approaching',
               'sharePercent': current.get('sharePercent', 50),
               'fardatoRate': current.get(['approaching', 'fardatoRate'], 20),
-              'visitorRate': current.get(['approaching', 'visitorRate'], 25)
+              'visitorRate': current.get(['approaching', 'visitorRate'], 25),
+              'freePlaces': freePlaces
             }
           : { 'category': 'other' };
     }
@@ -280,8 +285,9 @@ service cloud.firestore {
       let data = request.resource.data;
       return data.keys().hasOnly([
           'churchId', 'churchName', 'date', 'workTypeId', 'workTypeLabel', 'workTypeOther', 'officialCalendar',
-          'venueText', 'hymnalText', 'attendees', 'sacrament', 'sacraments', 'contributions', 'icefluQuota',
-          'reviewStatus', 'reviewedAt', 'reviewedBy', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
+          'venueText', 'hymnalText', 'attendees', 'sacrament', 'sacraments', 'externalSacrament', 'contributions',
+          'icefluQuota', 'reviewStatus', 'reviewedAt', 'reviewedBy', 'finalizedAt', 'finalizedBy',
+          'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
         ])
         && data.churchId is string && data.churchId.size() > 0 && data.churchId.size() <= 128
         && data.churchName is string && data.churchName.size() <= 200
@@ -297,13 +303,45 @@ service cloud.firestore {
         && data.attendees.total is int && data.attendees.total >= 0 && data.attendees.total <= 100000
         && data.attendees.initiated is int && data.attendees.initiated >= 0
         && data.attendees.initiated <= data.attendees.total
-        && hasValidContributions()
         && hasValidWorkQuota()
         && data.createdBy is string
         && data.updatedBy == request.auth.uid
         && data.updatedAt == request.time
         && hasValidRecordReview()
-        && hasValidWorkSacrament();
+        && hasValidFinalization()
+        && hasValidSacramentSource();
+    }
+
+    // Daime from outside the ICEFLU stocks ("Sacramento di altra provenienza", requester's
+    // note of 2026-12-17): the work names no batch and carries no contributions, so nothing is
+    // deducted and no quota is worked out. Otherwise the contributions and the batches are checked.
+    function hasValidSacramentSource() {
+      let data = request.resource.data;
+      return data.get('externalSacrament', false) == true
+        ? !data.keys().hasAny(['sacrament', 'sacraments', 'contributions'])
+        : !('externalSacrament' in data) && hasValidContributions() && hasValidWorkSacrament();
+    }
+
+    // The definitive approval of a work ("Approva definitivamente") or a donation ("Invia al
+    // tesoriere per approvazione"), requester's note of 2026-12-17: stamped by whoever gives
+    // it, at the time of the write, never on a new record. Who may give it, and that only
+    // admins may lift it, is decided where the record is matched.
+    function hasValidFinalization() {
+      let data = request.resource.data;
+      let before = resource == null ? {} : resource.data;
+      return !data.keys().hasAny(['finalizedAt', 'finalizedBy'])
+        || (data.get('finalizedAt', null) == before.get('finalizedAt', null)
+          && data.get('finalizedBy', null) == before.get('finalizedBy', null))
+        || (resource != null
+          && data.get('finalizedBy', null) == request.auth.uid
+          && data.get('finalizedAt', null) == request.time);
+    }
+
+    // A write that only gives the definitive approval: a manager may give it to a record an
+    // admin already reviewed, which keeps its review.
+    function finalizesOnly() {
+      return request.resource.data.diff(resource.data).affectedKeys()
+        .hasOnly(['finalizedAt', 'finalizedBy', 'updatedAt', 'updatedBy']);
     }
 
     // Work and donation records: pre-approved records carry no reviewer; a review is
@@ -381,7 +419,8 @@ service cloud.firestore {
       return data.keys().hasOnly([
           'churchId', 'churchName', 'date', 'amount', 'reason', 'recipient', 'method',
           'receiptPath', 'receiptName', 'transportMovementIds', 'referenceYear',
-          'reviewStatus', 'reviewedAt', 'reviewedBy', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
+          'reviewStatus', 'reviewedAt', 'reviewedBy', 'finalizedAt', 'finalizedBy',
+          'createdBy', 'createdAt', 'updatedBy', 'updatedAt'
         ])
         && data.churchId is string && data.churchId.size() > 0 && data.churchId.size() <= 128
         && data.churchName is string && data.churchName.size() <= 200
@@ -401,7 +440,8 @@ service cloud.firestore {
         && data.createdBy is string
         && data.updatedBy == request.auth.uid
         && data.updatedAt == request.time
-        && hasValidRecordReview();
+        && hasValidRecordReview()
+        && hasValidFinalization();
     }
 
     function recordAuthorshipUnchanged() {
@@ -410,6 +450,7 @@ service cloud.firestore {
         && request.resource.data.createdAt == resource.data.createdAt;
     }
 
+    // `meals` (since 2026-12-14): meals charged per night with a room type that does not include them.
     function hasValidContribution() {
       return request.resource.data.contribution is map
         && request.resource.data.contribution.keys().hasAll([
@@ -422,10 +463,13 @@ service cloud.firestore {
         && request.resource.data.contribution.keys().hasOnly([
           'nights',
           'lodging',
+          'meals',
           'spiritualWorks',
           'extras',
           'total'
         ])
+        && (!('meals' in request.resource.data.contribution)
+          || (request.resource.data.contribution.meals is number && request.resource.data.contribution.meals >= 0))
         && request.resource.data.contribution.nights is number
         && request.resource.data.contribution.nights >= 0
         && request.resource.data.contribution.lodging is number
@@ -481,6 +525,7 @@ service cloud.firestore {
         'selectedWorks',
         'needsExtraLinen',
         'capacityBucket',
+        'membership',
         'identityDocumentName',
         'identityDocumentPath',
         'paymentProofName',
@@ -513,6 +558,8 @@ service cloud.firestore {
         'checkOut',
         'selectedWorks',
         'needsExtraLinen',
+        'capacityBucket',
+        'membership',
         'identityDocumentName',
         'identityDocumentPath',
         'paymentProofName',
@@ -557,6 +604,8 @@ service cloud.firestore {
         && request.resource.data.selectedWorks.size() <= 20
         && request.resource.data.needsExtraLinen is bool
         && hasValidOptionalString('capacityBucket', 120)
+        && (!('membership' in request.resource.data)
+          || request.resource.data.membership in ['iceflu-italia', 'iceflu-foreign', 'none'])
         && hasValidOptionalString('identityDocumentName', 240)
         && hasValidOptionalString('identityDocumentPath', 1024)
         && hasValidOptionalString('paymentProofName', 240)
@@ -676,6 +725,8 @@ service cloud.firestore {
     // A save with two batches of Daime comes close to the 1000 expressions a request may
     // evaluate (about 850 for a manager, 900 for an admin, measured 2026-12-11): managers,
     // who file most records, are checked before the costlier admin check.
+    // Once the manager approves a record definitively (finalizedAt), managers can neither
+    // change nor delete it; admins still can, and lift the approval.
     match /trabalhos/{id} {
       allow read: if isAdmin() || managesChurch(resource.data.churchId);
       allow create: if hasValidWorkRecord()
@@ -685,15 +736,21 @@ service cloud.firestore {
           || isAdmin());
       allow update: if hasValidWorkRecord()
         && recordAuthorshipUnchanged()
-        && ((managesChurch(resource.data.churchId) && request.resource.data.reviewStatus == 'pre-approved')
+        && ((managesChurch(resource.data.churchId)
+            && resource.data.get('finalizedAt', null) == null
+            && (request.resource.data.reviewStatus == 'pre-approved' || finalizesOnly()))
           || isAdmin());
       allow delete: if isAdmin()
-        || (managesChurch(resource.data.churchId) && resource.data.get('reviewStatus', '') == 'pre-approved');
+        || (managesChurch(resource.data.churchId)
+          && resource.data.get('reviewStatus', '') == 'pre-approved'
+          && resource.data.get('finalizedAt', null) == null);
     }
 
     // Donations a church sent to ICEFLU Brazil, with proof of payment. Same access as
     // work records: the church's managers and admins, pre-approved until an admin
-    // reviews them. Receipts live in Storage (see storage.rules).
+    // reviews them. Receipts live in Storage (see storage.rules). Sending a donation to the
+    // treasurer (finalizedAt, which onDonationSentToTreasurer emails about) locks it for
+    // managers; admins can still change it, and lift the lock.
     match /icefluDonations/{id} {
       allow read: if isAdmin() || managesChurch(resource.data.churchId);
       allow create: if hasValidDonation(id)
@@ -704,9 +761,13 @@ service cloud.firestore {
       allow update: if hasValidDonation(id)
         && recordAuthorshipUnchanged()
         && (isAdmin()
-          || (managesChurch(resource.data.churchId) && request.resource.data.reviewStatus == 'pre-approved'));
+          || (managesChurch(resource.data.churchId)
+            && resource.data.get('finalizedAt', null) == null
+            && (request.resource.data.reviewStatus == 'pre-approved' || finalizesOnly())));
       allow delete: if isAdmin()
-        || (managesChurch(resource.data.churchId) && resource.data.get('reviewStatus', '') == 'pre-approved');
+        || (managesChurch(resource.data.churchId)
+          && resource.data.get('reviewStatus', '') == 'pre-approved'
+          && resource.data.get('finalizedAt', null) == null);
     }
 
     // Links an account to the church it manages. Granting it lets an account file works and

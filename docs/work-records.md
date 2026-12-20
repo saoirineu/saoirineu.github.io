@@ -188,6 +188,46 @@ From the requester's note on church categories and ICEFLU Brazil quotas (2026-12
     and saves it as `sacraments` the next time the record is saved. A batch saved again unchanged
     passes the rules even if its stock has since been unlinked from the church, as before.
 
+### After the meetings of 2026-12-11 and with the Lisbon church (notes of 2026-12-14 and 2026-12-17)
+
+> Mostrare il nome del gestore come riportato nel suo profilo, ordinare le chiese
+> alfabeticamente su una riga ciascuna. — Nel menu «Seleziona lotto», aggiungere l'opzione
+> «Sacramento di altra provenienza» […] lascia vuota la sezione Contributi e salta il calcolo.
+> Accanto a «Modifica» ed «Elimina», aggiungere il pulsante «Approva definitivamente» per il
+> gestore della chiesa. Aggiungere anche «Esporta in Excel» per scaricare le righe selezionate.
+> — Spetta una gratuità fino a 10 partecipanti e due da 11 in su. […] le gratuità si scalano
+> solo dal numero dei fardati, fino a concorrenza dei fardati presenti.
+
+21. **Managers are shown by their profile name** (first name and surname, else the full name,
+    else the account's name), listed by church in alphabetical order; the account picker is
+    sorted too. The church checklist on the Sacrament page shows one church per row.
+22. **"Sacramento di altra provenienza"** is the last option of the first batch menu. The
+    record stores `externalSacrament: true` and neither batches nor `contributions`: no stock is
+    deducted (`onWorkSacramentChange` sees no batch), the Contributi section is not shown, and
+    no quota is worked out, so the record adds nothing to the church's outstanding amounts. The
+    record still keeps the rates in force (decision 9), in case it is switched back to a batch
+    from the stocks. The option is offered while the work has a single batch row.
+23. **"Approva definitivamente"** stamps `finalizedAt`/`finalizedBy`. From then on the church's
+    managers can neither edit nor delete the record; admins still can, and can lift the
+    approval ("Riapri"). The button is shown to everyone who can record works, admins included,
+    and a manager may give it to a record an admin already reviewed, which keeps its review (a
+    write that changes only the approval stamp and the editor). It is separate from the admin
+    review (decision 4): the review says ICEFLU Italia checked the figures, the definitive
+    approval says the church will not change them.
+24. **Free places** («gratuità»): one up to 10 participants, two from 11. They come off the ICEFLU
+    members (or the fardati, for joining churches) when the minimum is worked out, never more
+    than those present and never off the visitors: with 20 participants, 12 fardati and €20 /
+    €25, the minimum is (12 − 2) × €20 + 8 × €25 = €400. The form shows them read-only once the
+    total is entered. They travel with the rates (`icefluQuota.freePlaces`, fixed at 10/1/2 in
+    both `FREE_PLACES` and the rules), so records saved before 2026-12-19 keep their minimum.
+    The note speaks of fardati; the same reduction is applied to ICEFLU churches' members
+    (to confirm with the requester). Outside the official calendar, where everyone pays the
+    visitor rate, there are none.
+25. **"Esporta in Excel"** downloads the ticked records that the filters show as an `.xlsx` file:
+    one row per record, headed in the page's language, with dates as dates and amounts as
+    numbers, so they add up in Excel. The file is built in the browser
+    ([lib/xlsx.ts](../frontend/src/lib/xlsx.ts)), without a library.
+
 ## How it works
 
 ### Collections
@@ -212,9 +252,11 @@ prototype page was replaced.
 | --- | --- | --- | --- |
 | Read records | own churches only | all | no (not public) |
 | Create a record | own churches, always `pre-approved` | any church | no |
-| Edit a record | own churches; the record goes back to `pre-approved` | any; review status kept | no |
+| Edit a record | own churches, until approved definitively; the record goes back to `pre-approved` | any; review status kept | no |
 | Mark reviewed / unreviewed | no | yes | no |
-| Delete a record | only while `pre-approved` | always | no |
+| Approve definitively | own churches, in their own name | yes | no |
+| Lift the definitive approval | no | yes | no |
+| Delete a record | only while `pre-approved` and not approved definitively | always | no |
 | Assign church managers | no | yes | no |
 | Edit the work-type menu | no | yes | no |
 | Set the ICEFLU Brazil rates | no | yes | no |
@@ -236,10 +278,18 @@ enforce, for any writer:
   runs only when the Daime fields change, so unlinking a stock later does not lock existing
   records. The rules check managers before admins, to keep this within their budget
   (decision 19);
-- a `reviewed` status can only be stamped by the admin giving it.
+- a `reviewed` status can only be stamped by the admin giving it;
+- a record with `externalSacrament: true` names no batch and has no `contributions`; any other
+  record has both, and does not carry the flag as `false`;
+- the definitive approval is stamped by whoever gives it, at the time of the write, never on a
+  new record, and changes only together with the editor fields when a manager gives it to a
+  reviewed record.
 
 The rules suite in [tests/rules/firestore.test.ts](../tests/rules/firestore.test.ts)
-("work records are church-scoped", 42 tests) encodes all of the above.
+("work records are church-scoped", 52 tests) encodes all of the above. The outside-Sacrament and
+approval checks added on 2026-12-19 still fit the expression budget (decision 19): the guard
+passes for every role, also when approving or correcting a record with two batches. The
+remaining headroom was not measured again.
 
 ### Daime deduction
 
@@ -278,7 +328,8 @@ buttons, since the next save of the record would overwrite any change made there
   warns, without blocking, when the quantity exceeds the recorded balance.
 - **Records list**: filters by church, year and review status; a totals row (works,
   participants, ICEFLU members, litres/kg, contributions, ICEFLU quota) over the filtered
-  records. Each record shows its calendar and what its quota was based on.
+  records. Each record shows its calendar and what its quota was based on, and a badge once
+  approved definitively. Checkboxes (with "select all") choose the records to export.
 - **Admin tabs**: *Gestori delle chiese* (pick an account and its church), *Tipi di lavoro*
   (rename, regroup, reorder, deactivate, add; "Altro" is built in and always last) and
   *Quote e rimborsi* (the common percentage; the minimums for ICEFLU and joining churches; the
@@ -415,8 +466,8 @@ on the old page. Nothing needs migrating.
 
 ### Testing
 
-- Covered: rules (42 emulator tests), the ledger derivation (12), form helpers, the ICEFLU quota
-  and the work-type catalogue (45).
+- Covered: rules (52 emulator tests), the ledger derivation (12), form helpers, the ICEFLU quota,
+  the work-type catalogue, the export rows and the spreadsheet writer.
 - Not covered: React components, the Cloud Function against a real Firestore, and an
   end-to-end run against Firebase. The UI was checked visually at desktop and phone widths with
   sample data only.
@@ -438,5 +489,5 @@ Item 3 (donations sent to ICEFLU Brazil) is implemented separately: see
 Follow-ups that came out of this work:
 
 - a recount/repair script for work movements, modelled on `scripts/recount-event-capacity.mjs`;
-- export of records (CSV) for the association's accounts;
+- ~~export of records for the association's accounts~~: done as "Esporta in Excel" (decision 25);
 - edit history or reviewed snapshots, if reviewed figures must be preserved.

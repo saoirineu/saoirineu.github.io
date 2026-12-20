@@ -106,6 +106,29 @@ export type RegistrationCopy = {
   consentDownload: string;
   consentDownloadAdult: string;
   consentDownloadMinor: string;
+  // Contributions by membership (requester's note, 2026-12-14).
+  membershipTitle: string;
+  membershipHint: string;
+  membershipItalia: string;
+  membershipForeign: string;
+  membershipNone: string;
+  workCategoryCura: string;
+  workCategoryOfficial: string;
+  priceTierItalia: string;
+  priceTierForeign: string;
+  priceTierVisitor: string;
+  priceTablePerWork: string;
+  // Room types (requester's note, 2026-12-14).
+  room: string;
+  selectRoom: string;
+  roomFull: string;
+  roomPlacesLeft: (count: number) => string;
+  roomMealsIncluded: string;
+  roomLinenIncluded: string;
+  roomLinenIncludedNote: string;
+  priceTableRoomPlace: string;
+  priceTableMealsWhere: string;
+  meals: string;
   errors: Record<EventRegistrationValidationError, string>;
 };
 
@@ -166,6 +189,27 @@ export const registrationCopyByLocale: Record<EventLocale, RegistrationCopy> = {
     lodging: 'Hospedagem / alimentação',
     spiritualWorks: 'Trabalhos espirituais',
     extras: 'Extras',
+    membershipTitle: 'Vínculo com a ICEFLU',
+    membershipHint: 'A resposta define a contribuição pelos trabalhos.',
+    membershipItalia: 'Sou membro da ICEFLU Itália',
+    membershipForeign: 'Sou membro ICEFLU de uma igreja no exterior',
+    membershipNone: 'Não sou membro ICEFLU',
+    workCategoryCura: 'trabalho de cura',
+    workCategoryOfficial: 'calendário oficial',
+    priceTierItalia: 'Membros ICEFLU Itália',
+    priceTierForeign: 'Membros ICEFLU de igrejas no exterior',
+    priceTierVisitor: 'Visitantes',
+    priceTablePerWork: 'por trabalho',
+    room: 'Tipo de quarto',
+    selectRoom: 'Selecione o tipo de quarto...',
+    roomFull: 'esgotado',
+    roomPlacesLeft: count => `${count} ${count === 1 ? 'vaga livre' : 'vagas livres'}`,
+    roomMealsIncluded: 'alimentação incluída',
+    roomLinenIncluded: 'lençóis e toalhas incluídos',
+    roomLinenIncludedNote: 'Este tipo de quarto já inclui lençóis e toalhas.',
+    priceTableRoomPlace: 'por vaga, por noite',
+    priceTableMealsWhere: 'nos quartos sem alimentação incluída, ou só para as refeições',
+    meals: 'Alimentação',
     total: 'Total',
     cautionDeposit: 'Depósito de caução',
     paymentTooltip: 'Faça a transferência no valor do depósito de caução ou do total para a conta indicada e depois envie o comprovante em "Comprovante de pagamento".',
@@ -224,7 +268,9 @@ export const registrationCopyByLocale: Record<EventLocale, RegistrationCopy> = {
       church: 'Preencha a igreja ou centro.',
       centerLeader: 'Preencha o nome do dirigente.',
       centerLeaderEmail: 'Informe o e-mail da igreja ou centro.',
+      membership: 'Indique o seu vínculo com a ICEFLU.',
       selectedWorks: 'Selecione ao menos um trabalho.',
+      room: 'Selecione o tipo de quarto.',
       checkIn: 'Informe a data de check-in.',
       checkOut: 'Informe uma data de check-out válida.',
       paymentProof: 'Anexe o comprovante de pagamento.',
@@ -287,6 +333,27 @@ export const registrationCopyByLocale: Record<EventLocale, RegistrationCopy> = {
     lodging: 'Lodging / meals',
     spiritualWorks: 'Spiritual works',
     extras: 'Extras',
+    membershipTitle: 'ICEFLU membership',
+    membershipHint: 'Your answer sets the contribution for the works.',
+    membershipItalia: 'I am a member of ICEFLU Italia',
+    membershipForeign: 'I am an ICEFLU member of a church abroad',
+    membershipNone: 'I am not an ICEFLU member',
+    workCategoryCura: 'healing work',
+    workCategoryOfficial: 'official calendar',
+    priceTierItalia: 'ICEFLU Italia members',
+    priceTierForeign: 'ICEFLU members of churches abroad',
+    priceTierVisitor: 'Visitors',
+    priceTablePerWork: 'per work',
+    room: 'Room type',
+    selectRoom: 'Select the room type...',
+    roomFull: 'full',
+    roomPlacesLeft: count => `${count} ${count === 1 ? 'place left' : 'places left'}`,
+    roomMealsIncluded: 'meals included',
+    roomLinenIncluded: 'sheets and towels included',
+    roomLinenIncludedNote: 'This room type already includes sheets and towels.',
+    priceTableRoomPlace: 'per place, per night',
+    priceTableMealsWhere: 'with room types without meals, or for meals only',
+    meals: 'Meals',
     total: 'Total',
     cautionDeposit: 'Caution deposit',
     paymentTooltip: 'Transfer either the caution deposit or the full total to the account shown, then upload the receipt to "Payment proof".',
@@ -345,7 +412,9 @@ export const registrationCopyByLocale: Record<EventLocale, RegistrationCopy> = {
       church: 'Please fill in the church or center.',
       centerLeader: 'Please fill in the leader name.',
       centerLeaderEmail: 'Please provide the church or center email.',
+      membership: 'Tell us whether you are an ICEFLU member.',
       selectedWorks: 'Select at least one spiritual work.',
+      room: 'Select the room type.',
       checkIn: 'Please provide the check-in date.',
       checkOut: 'Please provide a valid check-out date.',
       paymentProof: 'Please attach the payment proof.',
@@ -408,6 +477,27 @@ export const registrationCopyByLocale: Record<EventLocale, RegistrationCopy> = {
     lodging: 'Alojamiento / comidas',
     spiritualWorks: 'Trabajos espirituales',
     extras: 'Extras',
+    membershipTitle: 'Vínculo con ICEFLU',
+    membershipHint: 'La respuesta define la contribución por los trabajos.',
+    membershipItalia: 'Soy miembro de ICEFLU Italia',
+    membershipForeign: 'Soy miembro ICEFLU de una iglesia en el extranjero',
+    membershipNone: 'No soy miembro ICEFLU',
+    workCategoryCura: 'trabajo de cura',
+    workCategoryOfficial: 'calendario oficial',
+    priceTierItalia: 'Miembros de ICEFLU Italia',
+    priceTierForeign: 'Miembros ICEFLU de iglesias en el extranjero',
+    priceTierVisitor: 'Visitantes',
+    priceTablePerWork: 'por trabajo',
+    room: 'Tipo de habitación',
+    selectRoom: 'Selecciona el tipo de habitación...',
+    roomFull: 'completo',
+    roomPlacesLeft: count => `${count} ${count === 1 ? 'plaza libre' : 'plazas libres'}`,
+    roomMealsIncluded: 'comidas incluidas',
+    roomLinenIncluded: 'sábanas y toallas incluidas',
+    roomLinenIncludedNote: 'Este tipo de habitación ya incluye sábanas y toallas.',
+    priceTableRoomPlace: 'por plaza, por noche',
+    priceTableMealsWhere: 'en las habitaciones sin comidas incluidas, o solo para las comidas',
+    meals: 'Comidas',
     total: 'Total',
     cautionDeposit: 'Depósito de garantía',
     paymentTooltip: 'Transfiere el importe del depósito de garantía o del total a la cuenta indicada y luego sube el comprobante en "Comprobante de pago".',
@@ -466,7 +556,9 @@ export const registrationCopyByLocale: Record<EventLocale, RegistrationCopy> = {
       church: 'Complete la iglesia o centro.',
       centerLeader: 'Complete el nombre del dirigente.',
       centerLeaderEmail: 'Indique el correo de la iglesia o centro.',
+      membership: 'Indica tu vínculo con ICEFLU.',
       selectedWorks: 'Seleccione al menos un trabajo.',
+      room: 'Selecciona el tipo de habitación.',
       checkIn: 'Indique la fecha de check-in.',
       checkOut: 'Indique una fecha de check-out válida.',
       paymentProof: 'Adjunte el comprobante de pago.',
@@ -529,6 +621,27 @@ export const registrationCopyByLocale: Record<EventLocale, RegistrationCopy> = {
     lodging: 'Alloggio / vitto',
     spiritualWorks: 'Lavori spirituali',
     extras: 'Extra',
+    membershipTitle: 'Appartenenza a ICEFLU',
+    membershipHint: 'La risposta determina il contributo per i lavori.',
+    membershipItalia: 'Sono membro ICEFLU Italia',
+    membershipForeign: 'Sono membro ICEFLU di una chiesa estera',
+    membershipNone: 'Non sono membro ICEFLU',
+    workCategoryCura: 'lavoro di cura',
+    workCategoryOfficial: 'calendario ufficiale',
+    priceTierItalia: 'Membri ICEFLU Italia',
+    priceTierForeign: 'Membri ICEFLU di chiese estere',
+    priceTierVisitor: 'Visitanti',
+    priceTablePerWork: 'per lavoro',
+    room: 'Tipologia di camera',
+    selectRoom: 'Seleziona la tipologia di camera...',
+    roomFull: 'esaurita',
+    roomPlacesLeft: count => `${count} ${count === 1 ? 'posto libero' : 'posti liberi'}`,
+    roomMealsIncluded: 'alimentazione inclusa',
+    roomLinenIncluded: 'lenzuola e asciugamani inclusi',
+    roomLinenIncludedNote: 'Questa tipologia di camera include già lenzuola e asciugamani.',
+    priceTableRoomPlace: 'per posto, a notte',
+    priceTableMealsWhere: 'nelle camere senza alimentazione inclusa, o solo per i pasti',
+    meals: 'Alimentazione',
     total: 'Totale',
     cautionDeposit: 'Caparra',
     paymentTooltip: 'Effettua il bonifico per l\'importo della caparra o del totale sul conto indicato e poi carica la contabile in "Contabile bonifico".',
@@ -587,7 +700,9 @@ export const registrationCopyByLocale: Record<EventLocale, RegistrationCopy> = {
       church: 'Compila la chiesa o centro.',
       centerLeader: 'Compila il nome del dirigente.',
       centerLeaderEmail: "Indica l'email della chiesa o centro.",
+      membership: 'Indica la tua appartenenza a ICEFLU.',
       selectedWorks: 'Seleziona almeno un lavoro.',
+      room: 'Seleziona la tipologia di camera.',
       checkIn: 'Indica la data di check-in.',
       checkOut: 'Indica una data di check-out valida.',
       paymentProof: 'Allega la contabile del bonifico.',

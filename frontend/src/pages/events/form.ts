@@ -7,6 +7,8 @@ import {
   type EventRecord,
   type EventResources,
   type EventStatus,
+  type EventWorkCategory,
+  type EventWorksMode,
   type LocalizedText
 } from '../../lib/events';
 
@@ -19,7 +21,20 @@ export type EventFormWork = {
   labelEs: string;
   labelIt: string;
   dateTime: string;
+  /** With contributions by membership: a healing work or one of the official calendar. */
+  category: EventWorkCategory | '';
 };
+
+/** A room type: places, price per place and night, and what it includes (requester's note, 2026-12-14). */
+export type EventFormRoom = {
+  name: string;
+  capacity: string;
+  pricePerPlace: string;
+  mealsIncluded: boolean;
+  linenIncluded: boolean;
+};
+
+export const emptyEventFormRoom: EventFormRoom = { name: '', capacity: '', pricePerPlace: '', mealsIncluded: false, linenIncluded: false };
 
 export type EventFormValues = {
   titlePt: string;
@@ -31,7 +46,7 @@ export type EventFormValues = {
   kind: EventKind;
   capacityMode: CapacityMode;
   totalSlots: string;
-  rooms: Array<{ name: string; capacity: string }>;
+  rooms: EventFormRoom[];
   cautionDepositPercent: string;
   paymentBeneficiary: string;
   paymentIban: string;
@@ -44,6 +59,12 @@ export type EventFormValues = {
   worksAnyone: string;
   worksInitiated: string;
   worksIceflu: string;
+  worksMode: EventWorksMode;
+  rateItaliaCura: string;
+  rateItaliaOfficial: string;
+  rateForeignCura: string;
+  rateForeignOfficial: string;
+  rateVisitor: string;
   resources: { programUrl: LocalizedText; directionsUrl: LocalizedText };
   checkInSuggested: string;
   checkOutSuggested: string;
@@ -66,13 +87,19 @@ export const initialEventForm: EventFormValues = {
   paymentIban: '',
   paymentSwift: '',
   paymentCausale: '',
-  works: [{ id: 'work-1', labelPt: '', labelEn: '', labelEs: '', labelIt: '', dateTime: '' }],
+  works: [{ id: 'work-1', labelPt: '', labelEn: '', labelEs: '', labelIt: '', dateTime: '', category: '' }],
   lodgingNightRate: '70',
   mealsNightRate: '30',
   extraLinen: '20',
   worksAnyone: '',
   worksInitiated: '',
   worksIceflu: '',
+  worksMode: 'byCount',
+  rateItaliaCura: '',
+  rateItaliaOfficial: '',
+  rateForeignCura: '',
+  rateForeignOfficial: '',
+  rateVisitor: '',
   resources: { programUrl: emptyLocalized(), directionsUrl: emptyLocalized() },
   checkInSuggested: '',
   checkOutSuggested: '',
@@ -121,6 +148,19 @@ function toNumber(value: string, fallback = 0): number {
   return Number.isNaN(parsed) ? fallback : parsed;
 }
 
+/** A price the admin may leave empty: empty or not a number stays undefined, so validation catches it. */
+function toOptionalRate(value: string): number | undefined {
+  const trimmed = value.trim().replace(',', '.');
+  if (!trimmed) return undefined;
+  const parsed = Number(trimmed);
+  return Number.isNaN(parsed) ? undefined : parsed;
+}
+
+/** Room types that do not include meals, or linen: the meals and extra-linen prices apply to these. */
+export function roomsWithout(rooms: readonly EventFormRoom[], included: 'mealsIncluded' | 'linenIncluded'): string[] {
+  return rooms.filter(room => !room[included]).map(room => room.name.trim() || '—');
+}
+
 export function buildEventInput(values: EventFormValues): EventInput {
   const slugSource = values.slug.trim() || values.titleEn || values.titlePt || values.titleEs || values.titleIt;
 
@@ -138,7 +178,13 @@ export function buildEventInput(values: EventFormValues): EventInput {
     totalSlots: values.capacityMode === 'total' ? toNumber(values.totalSlots) : undefined,
     rooms:
       values.capacityMode === 'rooms'
-        ? values.rooms.map(room => ({ name: room.name.trim(), capacity: toNumber(room.capacity) }))
+        ? values.rooms.map(room => ({
+            name: room.name.trim(),
+            capacity: toNumber(room.capacity),
+            pricePerPlace: toOptionalRate(room.pricePerPlace),
+            mealsIncluded: room.mealsIncluded,
+            linenIncluded: room.linenIncluded
+          }))
         : undefined,
     cautionDepositRate: toNumber(values.cautionDepositPercent) / 100,
     payment: {
@@ -150,7 +196,8 @@ export function buildEventInput(values: EventFormValues): EventInput {
     works: values.works.map(work => ({
       id: work.id,
       label: { pt: work.labelPt.trim(), en: work.labelEn.trim(), es: work.labelEs.trim(), it: work.labelIt.trim() },
-      dateTime: work.dateTime
+      dateTime: work.dateTime,
+      category: values.worksMode === 'byMembership' && work.category ? work.category : undefined
     })),
     pricing: {
       lodgingNightRate: toNumber(values.lodgingNightRate),
@@ -160,13 +207,26 @@ export function buildEventInput(values: EventFormValues): EventInput {
         anyone: parseNumberList(values.worksAnyone),
         initiated: parseNumberList(values.worksInitiated),
         iceflu: parseNumberList(values.worksIceflu)
-      }
+      },
+      worksMode: values.worksMode,
+      membershipRates: values.worksMode === 'byMembership'
+        ? {
+            italia: { cura: toOptionalRate(values.rateItaliaCura) ?? -1, official: toOptionalRate(values.rateItaliaOfficial) ?? -1 },
+            foreign: { cura: toOptionalRate(values.rateForeignCura) ?? -1, official: toOptionalRate(values.rateForeignOfficial) ?? -1 },
+            // An empty rate reads as -1, which validateEventInput refuses.
+            visitor: toOptionalRate(values.rateVisitor) ?? -1
+          }
+        : undefined
     },
     resources: buildResources(values.resources),
     checkInSuggested: values.checkInSuggested.trim() || undefined,
     checkOutSuggested: values.checkOutSuggested.trim() || undefined,
     consentPolicy: values.consentPolicy
   };
+}
+
+function rateText(value: number | undefined) {
+  return value === undefined ? '' : String(value);
 }
 
 export function prefillEventForm(record: EventRecord): EventFormValues {
@@ -180,7 +240,14 @@ export function prefillEventForm(record: EventRecord): EventFormValues {
     kind: record.kind,
     capacityMode: record.capacityMode,
     totalSlots: record.totalSlots != null ? String(record.totalSlots) : '',
-    rooms: (record.rooms ?? []).map(room => ({ name: room.name, capacity: String(room.capacity) })),
+    rooms: (record.rooms ?? []).map(room => ({
+      name: room.name,
+      capacity: String(room.capacity),
+      // A type saved before room prices charged the general lodging rate: start from it.
+      pricePerPlace: String(room.pricePerPlace ?? record.pricing.lodgingNightRate),
+      mealsIncluded: room.mealsIncluded ?? false,
+      linenIncluded: room.linenIncluded ?? false
+    })),
     cautionDepositPercent: String(Math.round(record.cautionDepositRate * 100)),
     paymentBeneficiary: record.payment.beneficiary ?? '',
     paymentIban: record.payment.iban ?? '',
@@ -193,7 +260,8 @@ export function prefillEventForm(record: EventRecord): EventFormValues {
           labelEn: work.label.en,
           labelEs: work.label.es,
           labelIt: work.label.it,
-          dateTime: work.dateTime
+          dateTime: work.dateTime,
+          category: work.category ?? ''
         }))
       : initialEventForm.works,
     lodgingNightRate: String(record.pricing.lodgingNightRate),
@@ -202,6 +270,12 @@ export function prefillEventForm(record: EventRecord): EventFormValues {
     worksAnyone: record.pricing.worksByCount.anyone.join(', '),
     worksInitiated: record.pricing.worksByCount.initiated.join(', '),
     worksIceflu: record.pricing.worksByCount.iceflu.join(', '),
+    worksMode: record.pricing.worksMode ?? 'byCount',
+    rateItaliaCura: rateText(record.pricing.membershipRates?.italia.cura),
+    rateItaliaOfficial: rateText(record.pricing.membershipRates?.italia.official),
+    rateForeignCura: rateText(record.pricing.membershipRates?.foreign.cura),
+    rateForeignOfficial: rateText(record.pricing.membershipRates?.foreign.official),
+    rateVisitor: rateText(record.pricing.membershipRates?.visitor),
     resources: {
       programUrl: record.resources?.programUrl ?? emptyLocalized(),
       directionsUrl: record.resources?.directionsUrl ?? emptyLocalized()

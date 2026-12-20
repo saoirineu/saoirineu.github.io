@@ -16,6 +16,8 @@ import {
   deleteWork,
   fetchWorks,
   fetchWorksForChurches,
+  finalizeWork,
+  reopenWork,
   setWorkReviewStatus,
   updateWork,
   type Work,
@@ -25,8 +27,10 @@ import { fetchWorkTypeCatalog, saveWorkTypes, type WorkType } from '../lib/workT
 import { useAuth } from '../providers/useAuth';
 import { useChurchRecordAccess } from '../providers/useChurchRecordAccess';
 import { useSiteLocale } from '../providers/useSiteLocale';
+import { downloadXlsx } from '../lib/xlsx';
 import { buildBalanceByItem } from './sacrament/form';
 import { numberLocaleBySite, worksCopyByLocale } from './works/copy';
+import { workExportRows } from './works/export';
 import {
   buildWorkInput,
   emptySacramentRow,
@@ -149,6 +153,15 @@ export default function WorksPage() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['works'] })
   });
 
+  const finalizeMutation = useMutation({
+    mutationFn: ({ work, reopen }: { work: Work; reopen: boolean }) => (reopen ? reopenWork(work.id, uid) : finalizeWork(work.id, uid)),
+    onSuccess: async (_, { work, reopen }) => {
+      // A record being edited when it is locked can no longer be saved by a manager.
+      if (!reopen && !isAdmin && editing?.id === work.id) resetForm();
+      await qc.invalidateQueries({ queryKey: ['works'] });
+    }
+  });
+
   const deleteMutation = useMutation({
     mutationFn: (work: Work) => deleteWork(work.id),
     onSuccess: async (_, work) => {
@@ -188,7 +201,11 @@ export default function WorksPage() {
   }
 
   const values = { ...form, churchId: formChurchId };
-  const busyWork = reviewMutation.isPending ? reviewMutation.variables?.work : deleteMutation.isPending ? deleteMutation.variables : undefined;
+  const busyWork = reviewMutation.isPending
+    ? reviewMutation.variables?.work
+    : finalizeMutation.isPending
+      ? finalizeMutation.variables?.work
+      : deleteMutation.isPending ? deleteMutation.variables : undefined;
   const tabs: Tab[] = isAdmin ? ['records', 'managers', 'workTypes', 'quota'] : ['records'];
 
   return (
@@ -235,6 +252,10 @@ export default function WorksPage() {
                 [key]: value
               }));
             }}
+            setFields={patch => {
+              saveMutation.reset();
+              setForm(prev => ({ ...prev, churchId: formChurchId, ...patch }));
+            }}
             errors={errors}
             churchOptions={churchOptions}
             workTypes={workTypes}
@@ -268,7 +289,7 @@ export default function WorksPage() {
               churchOptions={isAdmin ? churchOptions : churchOptions.length > 1 ? churchOptions : []}
               isAdmin={isAdmin}
               busyId={busyWork?.id ?? null}
-              actionError={reviewMutation.isError || deleteMutation.isError}
+              actionError={reviewMutation.isError || deleteMutation.isError || finalizeMutation.isError}
               onEdit={work => {
                 if (!isAdmin && work.reviewStatus === 'reviewed' && !window.confirm(copy.confirmEditReviewed)) return;
                 saveMutation.reset();
@@ -281,6 +302,17 @@ export default function WorksPage() {
                 if (window.confirm(copy.confirmDelete)) deleteMutation.mutate(work);
               }}
               onReview={(work, status) => reviewMutation.mutate({ work, status })}
+              onFinalize={work => {
+                if (window.confirm(copy.confirmFinalize)) finalizeMutation.mutate({ work, reopen: false });
+              }}
+              onReopen={work => {
+                if (window.confirm(copy.confirmReopen)) finalizeMutation.mutate({ work, reopen: true });
+              }}
+              onExport={selected => downloadXlsx(
+                `${copy.exportFileName}-${todayDateValue()}`,
+                copy.records,
+                workExportRows(selected, copy, numberLocale)
+              )}
             />
           )}
         </>

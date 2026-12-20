@@ -15,10 +15,13 @@ import {
 } from '../lib/events';
 import {
   buildEventInput,
+  emptyEventFormRoom,
   initialEventForm,
   joinWorkDateTime,
   prefillEventForm,
+  roomsWithout,
   splitWorkDateTime,
+  type EventFormRoom,
   type EventFormValues,
   type EventFormWork
 } from './events/form';
@@ -43,8 +46,14 @@ const validationMessages: Record<string, string> = {
   capacity: 'Configure a capacidade (vagas totais ou quartos válidos).',
   cautionDepositRate: 'A caução deve estar entre 0% e 100%.',
   works: 'Adicione ao menos um trabalho (e exatamente um para evento único).',
-  pricing: 'Verifique os valores de hospedagem/alimentação.'
+  workCategory: 'Indique se cada trabalho é de cura ou do calendário oficial.',
+  pricing: 'Verifique os valores: hospedagem, alimentação, o preço por vaga de cada tipo de quarto e as contribuições pelos trabalhos.'
 };
+
+/** Which room types a price applies to, for the hint under the meals and extra-linen fields. */
+function appliesTo(names: string[], none: string) {
+  return names.length ? `Aplica-se a: ${names.join(', ')}.` : none;
+}
 
 const inputClass = 'mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm';
 
@@ -114,20 +123,20 @@ export default function EventsAdminPage() {
       ...current,
       works: [
         ...current.works,
-        { id: `work-${current.works.length + 1}-${Date.now()}`, labelPt: '', labelEn: '', labelEs: '', labelIt: '', dateTime: '' }
+        { id: `work-${current.works.length + 1}-${Date.now()}`, labelPt: '', labelEn: '', labelEs: '', labelIt: '', dateTime: '', category: '' }
       ]
     }));
 
   const removeWork = (index: number) =>
     setForm(current => ({ ...current, works: current.works.filter((_, i) => i !== index) }));
 
-  const updateRoom = (index: number, patch: Partial<{ name: string; capacity: string }>) =>
+  const updateRoom = (index: number, patch: Partial<EventFormRoom>) =>
     setForm(current => ({
       ...current,
       rooms: current.rooms.map((room, i) => (i === index ? { ...room, ...patch } : room))
     }));
 
-  const addRoom = () => setForm(current => ({ ...current, rooms: [...current.rooms, { name: '', capacity: '' }] }));
+  const addRoom = () => setForm(current => ({ ...current, rooms: [...current.rooms, { ...emptyEventFormRoom }] }));
   const removeRoom = (index: number) =>
     setForm(current => ({ ...current, rooms: current.rooms.filter((_, i) => i !== index) }));
 
@@ -209,17 +218,29 @@ export default function EventsAdminPage() {
           ) : (
             <div className="sm:col-span-2 space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-sm font-medium text-slate-700">Quartos</span>
-                <button type="button" className="text-xs font-medium text-blue-700 underline" onClick={addRoom}>+ adicionar quarto</button>
+                <span className="text-sm font-medium text-slate-700">Tipos de quarto</span>
+                <button type="button" className="text-xs font-medium text-blue-700 underline" onClick={addRoom}>+ adicionar tipo de quarto</button>
               </div>
-              {form.rooms.length === 0 ? <p className="text-xs text-slate-500">Nenhum quarto. Adicione ao menos um.</p> : null}
+              <p className="text-xs text-slate-500">O preço por vaga (por noite) de cada tipo substitui a hospedagem geral. Quem se inscreve com hospedagem escolhe o tipo de quarto.</p>
+              {form.rooms.length === 0 ? <p className="text-xs text-slate-500">Nenhum tipo de quarto. Adicione ao menos um.</p> : null}
               {form.rooms.map((room, index) => (
-                <div key={index} className="grid grid-cols-[1fr,8rem,auto] items-end gap-2">
-                  <label className="text-xs text-slate-600">Nome
+                <div key={index} className="grid grid-cols-2 items-end gap-2 rounded-md border border-slate-200 bg-white p-2 sm:grid-cols-[minmax(0,1fr),6rem,8rem,auto,auto,auto]">
+                  <label className="col-span-2 text-xs text-slate-600 sm:col-span-1">Nome do tipo
                     <input className={inputClass} value={room.name} onChange={e => updateRoom(index, { name: e.target.value })} />
                   </label>
                   <label className="text-xs text-slate-600">Vagas
-                    <input type="number" className={inputClass} value={room.capacity} onChange={e => updateRoom(index, { capacity: e.target.value })} />
+                    <input type="number" min="0" className={inputClass} value={room.capacity} onChange={e => updateRoom(index, { capacity: e.target.value })} />
+                  </label>
+                  <label className="text-xs text-slate-600">Preço por vaga (€/noite)
+                    <input type="number" min="0" step="0.01" className={inputClass} value={room.pricePerPlace} onChange={e => updateRoom(index, { pricePerPlace: e.target.value })} />
+                  </label>
+                  <label className="mb-2 flex items-center gap-2 text-xs text-slate-600">
+                    <input type="checkbox" checked={room.mealsIncluded} onChange={e => updateRoom(index, { mealsIncluded: e.target.checked })} />
+                    Alimentação incluída
+                  </label>
+                  <label className="mb-2 flex items-center gap-2 text-xs text-slate-600">
+                    <input type="checkbox" checked={room.linenIncluded} onChange={e => updateRoom(index, { linenIncluded: e.target.checked })} />
+                    Lençóis/toalhas incluídos
                   </label>
                   <button type="button" className="mb-1 rounded border border-rose-200 px-2 py-1 text-xs text-rose-700" onClick={() => removeRoom(index)}>remover</button>
                 </div>
@@ -263,6 +284,18 @@ export default function EventsAdminPage() {
                   <DateInput className="w-full min-w-0 rounded-lg border border-slate-200 px-2 py-1 text-sm" value={date} onChange={value => updateWork(index, { dateTime: joinWorkDateTime(value, time) })} />
                   <input type="time" aria-label="Horário" className="min-w-0 rounded-lg border border-slate-200 px-2 py-1 text-sm" value={time} onChange={e => updateWork(index, { dateTime: joinWorkDateTime(date, e.target.value) })} />
                 </div>
+                {form.worksMode === 'byMembership' ? (
+                  <select
+                    aria-label="Tipo de trabalho"
+                    className="min-w-0 rounded-lg border border-slate-200 px-2 py-1 text-sm sm:col-span-3 xl:col-span-6"
+                    value={work.category}
+                    onChange={e => updateWork(index, { category: e.target.value as EventFormWork['category'] })}
+                  >
+                    <option value="">Tipo de trabalho...</option>
+                    <option value="cura">Trabalho de cura</option>
+                    <option value="official">Trabalho do calendário oficial</option>
+                  </select>
+                ) : null}
                 <button type="button" className="rounded border border-rose-200 px-2 py-1 text-xs text-rose-700" onClick={() => removeWork(index)} disabled={form.works.length <= 1}>remover</button>
               </div>
             );
@@ -270,24 +303,67 @@ export default function EventsAdminPage() {
         </div>
 
         <div className="grid gap-3 rounded-lg bg-slate-100 p-3 sm:grid-cols-3">
-          <label className="text-sm text-slate-700">Hospedagem (€/noite)
-            <input type="number" className={inputClass} value={form.lodgingNightRate} onChange={e => set('lodgingNightRate', e.target.value)} />
-          </label>
+          {form.capacityMode === 'total' ? (
+            <label className="text-sm text-slate-700">Hospedagem (€/noite)
+              <input type="number" className={inputClass} value={form.lodgingNightRate} onChange={e => set('lodgingNightRate', e.target.value)} />
+            </label>
+          ) : null}
           <label className="text-sm text-slate-700">Alimentação (€/noite)
             <input type="number" className={inputClass} value={form.mealsNightRate} onChange={e => set('mealsNightRate', e.target.value)} />
+            {form.capacityMode === 'rooms' ? (
+              <span className="mt-1 block text-xs text-slate-500">
+                {appliesTo(roomsWithout(form.rooms, 'mealsIncluded'), 'Todos os tipos de quarto incluem a alimentação.')} Vale também para quem vem só às refeições.
+              </span>
+            ) : null}
           </label>
           <label className="text-sm text-slate-700">Extra (lençol/toalhas)
             <input type="number" className={inputClass} value={form.extraLinen} onChange={e => set('extraLinen', e.target.value)} />
+            {form.capacityMode === 'rooms' ? (
+              <span className="mt-1 block text-xs text-slate-500">
+                {appliesTo(roomsWithout(form.rooms, 'linenIncluded'), 'Todos os tipos de quarto incluem lençóis e toalhas: o extra não será oferecido.')}
+              </span>
+            ) : null}
           </label>
-          <label className="text-sm text-slate-700 sm:col-span-3">Contribuição por nº de trabalhos — Visitante (ex.: 0, 100, 180, 240, 300)
-            <input className={inputClass} value={form.worksAnyone} onChange={e => set('worksAnyone', e.target.value)} />
+          <label className="text-sm text-slate-700 sm:col-span-3">Contribuição pelos trabalhos
+            <select className={inputClass} value={form.worksMode} onChange={e => set('worksMode', e.target.value as EventFormValues['worksMode'])}>
+              <option value="byCount">Por nº de trabalhos — visitante, fardado ou ICEFLU</option>
+              <option value="byMembership">Por trabalho — membro ICEFLU Itália, membro ICEFLU de igreja no exterior ou visitante, e tipo de trabalho</option>
+            </select>
           </label>
-          <label className="text-sm text-slate-700 sm:col-span-3">Contribuição por nº de trabalhos — Fardado
-            <input className={inputClass} value={form.worksInitiated} onChange={e => set('worksInitiated', e.target.value)} />
-          </label>
-          <label className="text-sm text-slate-700 sm:col-span-3">Contribuição por nº de trabalhos — ICEFLU
-            <input className={inputClass} value={form.worksIceflu} onChange={e => set('worksIceflu', e.target.value)} />
-          </label>
+          {form.worksMode === 'byMembership' ? (
+            <>
+              <p className="text-xs text-slate-500 sm:col-span-3">
+                Na inscrição cada participante declara se é membro ICEFLU Itália, membro ICEFLU de uma igreja no exterior ou não membro (visitante). Cada trabalho escolhido custa o valor do seu tipo (cura ou calendário oficial); o visitante paga o mesmo valor por qualquer trabalho.
+              </p>
+              <label className="text-sm text-slate-700">ICEFLU Itália — cura (€)
+                <input type="number" min="0" className={inputClass} value={form.rateItaliaCura} onChange={e => set('rateItaliaCura', e.target.value)} />
+              </label>
+              <label className="text-sm text-slate-700">ICEFLU Itália — calendário oficial (€)
+                <input type="number" min="0" className={inputClass} value={form.rateItaliaOfficial} onChange={e => set('rateItaliaOfficial', e.target.value)} />
+              </label>
+              <label className="text-sm text-slate-700">Visitante — por trabalho (€)
+                <input type="number" min="0" className={inputClass} value={form.rateVisitor} onChange={e => set('rateVisitor', e.target.value)} />
+              </label>
+              <label className="text-sm text-slate-700">ICEFLU exterior — cura (€)
+                <input type="number" min="0" className={inputClass} value={form.rateForeignCura} onChange={e => set('rateForeignCura', e.target.value)} />
+              </label>
+              <label className="text-sm text-slate-700">ICEFLU exterior — calendário oficial (€)
+                <input type="number" min="0" className={inputClass} value={form.rateForeignOfficial} onChange={e => set('rateForeignOfficial', e.target.value)} />
+              </label>
+            </>
+          ) : (
+            <>
+              <label className="text-sm text-slate-700 sm:col-span-3">Contribuição por nº de trabalhos — Visitante (ex.: 0, 100, 180, 240, 300)
+                <input className={inputClass} value={form.worksAnyone} onChange={e => set('worksAnyone', e.target.value)} />
+              </label>
+              <label className="text-sm text-slate-700 sm:col-span-3">Contribuição por nº de trabalhos — Fardado
+                <input className={inputClass} value={form.worksInitiated} onChange={e => set('worksInitiated', e.target.value)} />
+              </label>
+              <label className="text-sm text-slate-700 sm:col-span-3">Contribuição por nº de trabalhos — ICEFLU
+                <input className={inputClass} value={form.worksIceflu} onChange={e => set('worksIceflu', e.target.value)} />
+              </label>
+            </>
+          )}
           <label className="text-sm text-slate-700">Check-in sugerido
             <DateInput className={inputClass} value={form.checkInSuggested} onChange={value => set('checkInSuggested', value)} />
           </label>
@@ -344,7 +420,7 @@ export default function EventsAdminPage() {
               </div>
               <div className="text-sm text-slate-600">
                 {record.slug} · {record.kind === 'single' ? 'trabalho único' : 'vários trabalhos'} · {record.works.length} trabalho(s) ·{' '}
-                {record.capacityMode === 'total' ? `${record.totalSlots ?? 0} vagas` : `${record.rooms?.length ?? 0} quarto(s)`} ·{' '}
+                {record.capacityMode === 'total' ? `${record.totalSlots ?? 0} vagas` : `${record.rooms?.length ?? 0} tipo(s) de quarto`} ·{' '}
                 caução {Math.round(record.cautionDepositRate * 100)}%
               </div>
             </div>

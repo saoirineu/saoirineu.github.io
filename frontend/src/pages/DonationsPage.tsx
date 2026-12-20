@@ -8,7 +8,10 @@ import {
   fetchDonations,
   fetchDonationsForChurches,
   newDonationId,
+  reopenDonation,
+  sendDonationToTreasurer,
   setDonationReviewStatus,
+  TREASURER_EMAIL,
   updateDonation,
   uploadDonationReceipt,
   type Donation
@@ -16,6 +19,7 @@ import {
 import { getFileUploadLabels } from '../lib/fileUploadLabels';
 import { fetchTransportRefunds } from '../lib/sacrament';
 import { fetchWorks, fetchWorksForChurches, type WorkReviewStatus } from '../lib/works';
+import { downloadXlsx } from '../lib/xlsx';
 import { useAuth } from '../providers/useAuth';
 import { useChurchRecordAccess } from '../providers/useChurchRecordAccess';
 import { useSiteLocale } from '../providers/useSiteLocale';
@@ -33,6 +37,7 @@ import {
   type DonationFormState
 } from './donations/form';
 import { DonationForm, DonationList } from './donations/DonationsSections';
+import { donationExportRows } from './donations/export';
 import { numberLocaleBySite } from './works/copy';
 import { todayDateValue } from './works/form';
 
@@ -137,6 +142,17 @@ export default function DonationsPage() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['icefluDonations'] })
   });
 
+  // Sending to the treasurer, or (admins) lifting that lock.
+  const finalizeMutation = useMutation({
+    mutationFn: ({ donation, reopen }: { donation: Donation; reopen: boolean }) =>
+      reopen ? reopenDonation(donation.id, uid) : sendDonationToTreasurer(donation.id, uid),
+    onSuccess: async (_, { donation, reopen }) => {
+      // A donation being edited when it is locked can no longer be saved by a manager.
+      if (!reopen && !isAdmin && editing?.id === donation.id) resetForm();
+      await qc.invalidateQueries({ queryKey: ['icefluDonations'] });
+    }
+  });
+
   const deleteMutation = useMutation({
     mutationFn: (donation: Donation) => deleteDonation(donation),
     onSuccess: async (_, donation) => {
@@ -166,7 +182,9 @@ export default function DonationsPage() {
   );
   const busyDonation = reviewMutation.isPending
     ? reviewMutation.variables?.donation
-    : deleteMutation.isPending ? deleteMutation.variables : undefined;
+    : finalizeMutation.isPending
+      ? finalizeMutation.variables?.donation
+      : deleteMutation.isPending ? deleteMutation.variables : undefined;
 
   return (
     <div className="space-y-4">
@@ -236,7 +254,7 @@ export default function DonationsPage() {
           transfersById={transfersById}
           isAdmin={isAdmin}
           busyId={busyDonation?.id ?? null}
-          actionError={reviewMutation.isError || deleteMutation.isError}
+          actionError={reviewMutation.isError || finalizeMutation.isError || deleteMutation.isError}
           onEdit={donation => {
             if (!isAdmin && donation.reviewStatus === 'reviewed' && !window.confirm(copy.confirmEditReviewed)) return;
             saveMutation.reset();
@@ -251,6 +269,17 @@ export default function DonationsPage() {
             if (window.confirm(copy.confirmDelete)) deleteMutation.mutate(donation);
           }}
           onReview={(donation, status) => reviewMutation.mutate({ donation, status })}
+          onSendToTreasurer={donation => {
+            if (window.confirm(copy.confirmSendToTreasurer(TREASURER_EMAIL))) finalizeMutation.mutate({ donation, reopen: false });
+          }}
+          onReopen={donation => {
+            if (window.confirm(copy.confirmReopen)) finalizeMutation.mutate({ donation, reopen: true });
+          }}
+          onExport={selected => downloadXlsx(
+            `${copy.exportFileName}-${today}`,
+            copy.donations,
+            donationExportRows(selected, { copy, locale, numberLocale, transfersById })
+          )}
         />
       )}
     </div>

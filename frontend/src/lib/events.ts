@@ -13,7 +13,7 @@ import {
 } from 'firebase/firestore';
 
 import { db } from './firebase';
-import { asOptionalNumber, asOptionalString, asOptionalTimestamp, asRecord, removeUndefinedDeep } from './firestoreData';
+import { asOptionalBoolean, asOptionalNumber, asOptionalString, asOptionalTimestamp, asRecord, removeUndefinedDeep } from './firestoreData';
 
 export type EventLocale = 'pt' | 'en' | 'es' | 'it';
 export type LocalizedText = Record<EventLocale, string>;
@@ -22,15 +22,70 @@ export type EventKind = 'single' | 'multi';
 export type CapacityMode = 'total' | 'rooms';
 export type EventStatus = 'draft' | 'published' | 'closed' | 'archived';
 
-export type EventRoom = { name: string; capacity: number };
-export type EventWork = { id: string; label: LocalizedText; dateTime: string };
+// A type of room, in 'rooms' capacity mode. Since 2026-12-14 (requester's note) each type
+// has its own price per place and night, which replaces the general lodgingNightRate, and
+// says whether meals and linen/towels are included: mealsNightRate is charged only with
+// the types without meals, and extra linen is offered only with the types without linen.
+// Rooms saved before have no price (lodgingNightRate applies) and include neither.
+export type EventRoom = {
+  name: string;
+  capacity: number;
+  pricePerPlace?: number;
+  mealsIncluded?: boolean;
+  linenIncluded?: boolean;
+};
+// What a work is, for the contributions by membership: a healing work ('cura') or a work
+// of the official calendar.
+export type EventWorkCategory = 'cura' | 'official';
+export type EventWork = { id: string; label: LocalizedText; dateTime: string; category?: EventWorkCategory };
 export type EventPayment = { beneficiary?: string; iban?: string; swift?: string; causale?: string };
+// How the works are charged:
+// 'byCount' (default) — worksByCount, by how many works and whether the participant is
+//   a visitor, fardado or ICEFLU member (the European Gathering's table);
+// 'byMembership' (since 2026-12-14, for Stella Azzurra's works) — each work by its
+//   category and the participant's answer to "ICEFLU Italia member / ICEFLU member of a
+//   church abroad / not an ICEFLU member": membershipRates.
+export type EventWorksMode = 'byCount' | 'byMembership';
+export type EventMembership = 'iceflu-italia' | 'iceflu-foreign' | 'none';
+export type MembershipRates = {
+  italia: Record<EventWorkCategory, number>;
+  foreign: Record<EventWorkCategory, number>;
+  /** Visitors (not ICEFLU members) pay the same for every work. */
+  visitor: number;
+};
 export type EventPricing = {
   lodgingNightRate: number;
   mealsNightRate: number;
   extraLinen: number;
   worksByCount: { anyone: number[]; initiated: number[]; iceflu: number[] };
+  worksMode?: EventWorksMode;
+  membershipRates?: MembershipRates;
 };
+
+export const EVENT_MEMBERSHIPS: EventMembership[] = ['iceflu-italia', 'iceflu-foreign', 'none'];
+export const EVENT_WORK_CATEGORIES: EventWorkCategory[] = ['cura', 'official'];
+
+export function chargesWorksByMembership(event: Pick<EventInput, 'pricing'>): boolean {
+  return event.pricing.worksMode === 'byMembership';
+}
+
+/** The room type a registration names, in 'rooms' capacity mode. */
+export function eventRoom(event: Pick<EventInput, 'capacityMode' | 'rooms'>, name: string | undefined): EventRoom | undefined {
+  if (event.capacityMode !== 'rooms' || !name) return undefined;
+  return (event.rooms ?? []).find(room => room.name === name);
+}
+
+/** What one work costs a participant, with contributions by membership. */
+export function membershipWorkRate(
+  rates: MembershipRates | undefined,
+  membership: EventMembership | '' | undefined,
+  category: EventWorkCategory | undefined
+): number {
+  if (!rates || !membership) return 0;
+  if (membership === 'none') return rates.visitor;
+  const byCategory = membership === 'iceflu-italia' ? rates.italia : rates.foreign;
+  return byCategory[category ?? 'official'];
+}
 
 // Per-locale downloadable resource links (program, how-to-arrive). The consent form to
 // sign is the association's, chosen by age (consentFormUrl in consents.ts), not the event's.
@@ -83,7 +138,11 @@ export function slugify(value: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
-export type EventValidationError = 'title' | 'slug' | 'capacity' | 'cautionDepositRate' | 'works' | 'pricing';
+export type EventValidationError = 'title' | 'slug' | 'capacity' | 'cautionDepositRate' | 'works' | 'workCategory' | 'pricing';
+
+function isRate(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
 
 export function validateEventInput(input: EventInput): EventValidationError | null {
   const hasTitle = EVENT_LOCALES.some(locale => (input.title?.[locale] ?? '').trim().length > 0);
@@ -93,7 +152,13 @@ export function validateEventInput(input: EventInput): EventValidationError | nu
 
   if (input.capacityMode === 'total') {
     if (!input.totalSlots || input.totalSlots <= 0) return 'capacity';
-  } else if (!input.rooms || input.rooms.length === 0 || input.rooms.some(room => !room.name.trim() || room.capacity <= 0)) {
+  } else if (
+    !input.rooms
+    || input.rooms.length === 0
+    || input.rooms.some(room => !room.name.trim() || room.capacity <= 0)
+    // Each type is its own capacity bucket, named after it.
+    || new Set(input.rooms.map(room => room.name.trim())).size !== input.rooms.length
+  ) {
     return 'capacity';
   }
 
@@ -102,7 +167,17 @@ export function validateEventInput(input: EventInput): EventValidationError | nu
   if (!input.works || input.works.length === 0 || input.works.some(work => !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(work.dateTime))) return 'works';
   if (input.kind === 'single' && input.works.length !== 1) return 'works';
 
+  if (input.pricing?.worksMode === 'byMembership' && input.works.some(work => !work.category)) return 'workCategory';
+
   if (!input.pricing || input.pricing.lodgingNightRate < 0 || input.pricing.mealsNightRate < 0) return 'pricing';
+  // Each room type's price per place replaces the general lodging rate (2026-12-14).
+  if (input.capacityMode === 'rooms' && input.rooms?.some(room => !isRate(room.pricePerPlace))) return 'pricing';
+  if (input.pricing.worksMode === 'byMembership') {
+    const rates = input.pricing.membershipRates;
+    if (!rates || ![rates.italia.cura, rates.italia.official, rates.foreign.cura, rates.foreign.official, rates.visitor].every(isRate)) {
+      return 'pricing';
+    }
+  }
 
   return null;
 }
@@ -136,6 +211,21 @@ function mapNumberArray(value: unknown): number[] {
   return Array.isArray(value) ? value.map(item => asOptionalNumber(item) ?? 0) : [];
 }
 
+function mapRates(value: unknown): Record<EventWorkCategory, number> {
+  const data = asRecord(value);
+  return { cura: asOptionalNumber(data.cura) ?? 0, official: asOptionalNumber(data.official) ?? 0 };
+}
+
+function mapMembershipRates(value: unknown): MembershipRates | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const data = asRecord(value);
+  return { italia: mapRates(data.italia), foreign: mapRates(data.foreign), visitor: asOptionalNumber(data.visitor) ?? 0 };
+}
+
+function mapWorkCategory(value: unknown): EventWorkCategory | undefined {
+  return value === 'cura' || value === 'official' ? value : undefined;
+}
+
 function normalizeEventStatus(value: unknown): EventStatus {
   return value === 'published' || value === 'closed' || value === 'archived' ? value : 'draft';
 }
@@ -158,7 +248,13 @@ function mapEvent(id: string, value: unknown): EventRecord {
     rooms: Array.isArray(data.rooms)
       ? data.rooms.map(room => {
           const roomData = asRecord(room);
-          return { name: asOptionalString(roomData.name) ?? '', capacity: asOptionalNumber(roomData.capacity) ?? 0 };
+          return {
+            name: asOptionalString(roomData.name) ?? '',
+            capacity: asOptionalNumber(roomData.capacity) ?? 0,
+            pricePerPlace: asOptionalNumber(roomData.pricePerPlace),
+            mealsIncluded: asOptionalBoolean(roomData.mealsIncluded),
+            linenIncluded: asOptionalBoolean(roomData.linenIncluded)
+          };
         })
       : undefined,
     cautionDepositRate: asOptionalNumber(data.cautionDepositRate) ?? 0.3,
@@ -174,7 +270,8 @@ function mapEvent(id: string, value: unknown): EventRecord {
           return {
             id: asOptionalString(workData.id) ?? '',
             label: mapLocalizedText(workData.label),
-            dateTime: asOptionalString(workData.dateTime) ?? ''
+            dateTime: asOptionalString(workData.dateTime) ?? '',
+            category: mapWorkCategory(workData.category)
           };
         })
       : [],
@@ -186,7 +283,9 @@ function mapEvent(id: string, value: unknown): EventRecord {
         anyone: mapNumberArray(worksByCount.anyone),
         initiated: mapNumberArray(worksByCount.initiated),
         iceflu: mapNumberArray(worksByCount.iceflu)
-      }
+      },
+      worksMode: pricing.worksMode === 'byMembership' ? 'byMembership' : 'byCount',
+      membershipRates: mapMembershipRates(pricing.membershipRates)
     },
     resources: mapResources(data.resources),
     checkInSuggested: asOptionalString(data.checkInSuggested),

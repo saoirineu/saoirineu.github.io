@@ -54,6 +54,19 @@ export function planTransferConfirmation(args: {
   return churchId ? { send: true, churchId } : { send: false, reason: 'no-church' };
 }
 
+/**
+ * Where the confirmation goes: the leader's email on the church's record, or else the
+ * church's own email (requester's note, 2026-12-14). The transfer form
+ * (transferMailRecipient in frontend/src/pages/sacrament/transfer.ts) names the same address.
+ */
+export function transferRecipient(church: Data): { email: string; to: 'leader' | 'church' } | null {
+  const data = asRecord(church);
+  const leader = text(data.leaderEmail);
+  if (leader) return { email: leader, to: 'leader' };
+  const own = text(data.churchEmail);
+  return own ? { email: own, to: 'church' } : null;
+}
+
 // ─── the email ────────────────────────────────────────────────────────────────
 
 type Locale = 'it' | 'pt' | 'es' | 'en';

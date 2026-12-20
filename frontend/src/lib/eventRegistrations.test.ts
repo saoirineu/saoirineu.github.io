@@ -95,6 +95,90 @@ describe('event contribution', () => {
   });
 });
 
+// Room types and contributions by membership (requester's note, 2026-12-14).
+describe('event contribution by room type', () => {
+  const event = gatheringEvent({
+    capacityMode: 'rooms',
+    totalSlots: undefined,
+    rooms: [
+      { name: 'Doppia', capacity: 10, pricePerPlace: 45, mealsIncluded: true, linenIncluded: true },
+      { name: 'Camerata', capacity: 20, pricePerPlace: 25, mealsIncluded: false, linenIncluded: false },
+      // Saved before room prices: the general lodging rate applies.
+      { name: 'Vecchia', capacity: 4 }
+    ]
+  });
+  const stay = {
+    attendanceMode: 'lodging' as const,
+    checkIn: '2026-09-25',
+    checkOut: '2026-09-28',
+    selectedWorks: ['fri'],
+    isInitiated: false,
+    isIcefluMember: false,
+    needsExtraLinen: true
+  };
+
+  it('charges the type\'s price per place, and nothing more for what it includes', () => {
+    expect(calculateEventContribution(event, { ...stay, capacityBucket: 'Doppia' }))
+      .toEqual({ nights: 3, lodging: 135, meals: 0, spiritualWorks: 100, extras: 0, total: 235 });
+  });
+
+  it('adds meals and extra linen only with a type that does not include them', () => {
+    expect(calculateEventContribution(event, { ...stay, capacityBucket: 'Camerata' }))
+      .toEqual({ nights: 3, lodging: 75, meals: 90, spiritualWorks: 100, extras: 20, total: 285 });
+    expect(calculateEventContribution(event, { ...stay, capacityBucket: 'Camerata', needsExtraLinen: false }).extras).toBe(0);
+  });
+
+  it('falls back to the general lodging rate for a type saved without a price', () => {
+    expect(calculateEventContribution(event, { ...stay, capacityBucket: 'Vecchia', needsExtraLinen: false }))
+      .toMatchObject({ lodging: 210, meals: 90 });
+  });
+
+  it('charges no lodging until a type is chosen, and only meals for coming to the meals', () => {
+    expect(calculateEventContribution(event, stay)).toMatchObject({ lodging: 0, meals: 0, extras: 0, total: 100 });
+    expect(calculateEventContribution(event, { ...stay, attendanceMode: 'meals', capacityBucket: 'Doppia' }))
+      .toEqual({ nights: 3, lodging: 0, meals: 90, spiritualWorks: 100, extras: 0, total: 190 });
+  });
+
+  it('leaves events counted in total slots as they were', () => {
+    expect(calculateEventContribution(gatheringEvent(), { ...stay, capacityBucket: 'Doppia' }))
+      .toEqual({ nights: 3, lodging: 210, spiritualWorks: 100, extras: 20, total: 330 });
+  });
+});
+
+describe('event contribution by membership', () => {
+  const event = gatheringEvent({
+    works: [
+      { id: 'cura-1', label: { pt: '', en: 'Cure', es: '', it: '' }, dateTime: '2026-09-25T19:00', category: 'cura' },
+      { id: 'cal-1', label: { pt: '', en: 'Official', es: '', it: '' }, dateTime: '2026-09-26T19:00', category: 'official' },
+      { id: 'cal-2', label: { pt: '', en: 'Official 2', es: '', it: '' }, dateTime: '2026-09-27T19:00', category: 'official' }
+    ],
+    pricing: {
+      ...gatheringEvent().pricing,
+      worksMode: 'byMembership',
+      membershipRates: { italia: { cura: 30, official: 20 }, foreign: { cura: 40, official: 25 }, visitor: 50 }
+    }
+  });
+  const works = (membership: '' | 'iceflu-italia' | 'iceflu-foreign' | 'none', selectedWorks = ['cura-1', 'cal-1', 'cal-2']) =>
+    calculateEventContribution(event, {
+      attendanceMode: 'spiritual', selectedWorks, isInitiated: true, isIcefluMember: true, needsExtraLinen: false, membership
+    }).spiritualWorks;
+
+  it('charges each work by its category and the participant\'s membership', () => {
+    expect(works('iceflu-italia')).toBe(70);
+    expect(works('iceflu-foreign')).toBe(90);
+    expect(works('iceflu-italia', ['cal-1'])).toBe(20);
+  });
+
+  it('charges visitors one rate for any work', () => {
+    expect(works('none')).toBe(150);
+    expect(works('none', ['cura-1'])).toBe(50);
+  });
+
+  it('charges nothing until the membership question is answered', () => {
+    expect(works('')).toBe(0);
+  });
+});
+
 describe('event capacity', () => {
   it('uses a single total bucket in total mode', () => {
     const event = gatheringEvent();
@@ -143,7 +227,9 @@ describe('validateEventRegistration', () => {
     checkIn: '2026-09-25',
     checkOut: '2026-09-28',
     selectedWorks: ['fri'],
-    needsExtraLinen: false
+    needsExtraLinen: false,
+    capacityBucket: '',
+    membership: ''
   };
   const someDocs = { paymentProof: new File([''], 'pay.pdf'), consentDocument: null };
   const noDocs = { paymentProof: null, consentDocument: null };
@@ -158,5 +244,17 @@ describe('validateEventRegistration', () => {
     expect(validateEventRegistration({ ...filled, isNovice: true }, someDocs, {})).toBe('consentDocument');
     expect(validateEventRegistration(filled, someDocs, {}, true)).toBe('consentDocument');
     expect(validateEventRegistration(filled, someDocs, {})).toBeNull();
+  });
+
+  it('asks for a room type when lodging by room type, and for the membership answer when it sets the price', () => {
+    const rooms = { room: true, membership: false };
+    expect(validateEventRegistration(filled, someDocs, {}, false, rooms)).toBe('room');
+    expect(validateEventRegistration({ ...filled, capacityBucket: 'Doppia' }, someDocs, {}, false, rooms)).toBeNull();
+    // Coming for the meals or the works alone takes no room.
+    expect(validateEventRegistration({ ...filled, attendanceMode: 'meals' }, someDocs, {}, false, rooms)).toBeNull();
+
+    const membership = { membership: true };
+    expect(validateEventRegistration(filled, someDocs, {}, false, membership)).toBe('membership');
+    expect(validateEventRegistration({ ...filled, membership: 'none' }, someDocs, {}, false, membership)).toBeNull();
   });
 });

@@ -47,12 +47,14 @@ service firebase.storage {
     }
 
     // A receipt may go when no donation keeps it as proof: the donation is gone,
-    // points at another file (the receipt was replaced), or is not reviewed yet.
+    // points at another file (the receipt was replaced), or is neither reviewed nor sent to
+    // the treasurer yet.
     function receiptIsDisposable(churchId, donationId, fileName) {
       return !firestore.exists(/databases/(default)/documents/icefluDonations/$(donationId))
         || firestore.get(/databases/(default)/documents/icefluDonations/$(donationId)).data.get('receiptPath', '')
           != 'churches/' + churchId + '/donations/' + donationId + '/' + fileName
-        || firestore.get(/databases/(default)/documents/icefluDonations/$(donationId)).data.get('reviewStatus', '') == 'pre-approved';
+        || (firestore.get(/databases/(default)/documents/icefluDonations/$(donationId)).data.get('reviewStatus', '') == 'pre-approved'
+          && firestore.get(/databases/(default)/documents/icefluDonations/$(donationId)).data.get('finalizedAt', null) == null);
     }
 
     function isAllowedDocument() {

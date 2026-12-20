@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { buildTransferConfirmationMail, formatMailDate, planTransferConfirmation } from './transferMail';
+import { buildTransferConfirmationMail, formatMailDate, planTransferConfirmation, transferRecipient } from './transferMail';
 
 const entry = { type: 'entry', itemId: 'batch-new', stockId: 'stock-ch', sourceStockId: 'stock-madrid', transferExitId: 'tx-out', quantity: 10, date: '2026-12-10' };
 const exit = { type: 'exit', reimbursement: { churchId: 'church-zurich', amount: 1000 } };
@@ -93,4 +93,11 @@ test('a gel batch shows its form, and no greeting name or refund when there is n
   assert.ok(mail.text.split('\n').includes('Tipo di Sacramento: 1° grau · gel'));
   assert.ok(mail.text.split('\n').includes('Quantità: 0,50 kg'));
   assert.doesNotMatch(mail.text, /Rimborso/);
+});
+
+test('the confirmation goes to the leader, or else to the church\'s own address', () => {
+  assert.deepEqual(transferRecipient({ leaderEmail: ' lider@example.org ', churchEmail: 'igreja@example.org' }), { email: 'lider@example.org', to: 'leader' });
+  assert.deepEqual(transferRecipient({ leaderEmail: '  ', churchEmail: 'igreja@example.org' }), { email: 'igreja@example.org', to: 'church' });
+  assert.equal(transferRecipient({ name: 'Assisi' }), null);
+  assert.equal(transferRecipient(undefined), null);
 });

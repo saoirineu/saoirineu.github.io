@@ -18,12 +18,21 @@ export type WorkFormState = {
   initiatedAttendees: string;
   /** One row per Daime batch used: the batch and the quantity, as typed. */
   sacraments: SacramentRowForm[];
+  /** Daime from outside the ICEFLU stocks: the batch rows and the contributions are left out. */
+  externalSacrament: boolean;
   contributionsCollected: string;
 };
 
 export type SacramentRowForm = { itemId: string; quantity: string };
 
 export const emptySacramentRow: SacramentRowForm = { itemId: '', quantity: '' };
+
+/**
+ * The «Seleziona lotto» option for Daime from outside the ICEFLU stocks ("Sacramento di
+ * altra provenienza", requester's note of 2026-12-17). Not a batch id: Firestore ids never
+ * contain a colon.
+ */
+export const EXTERNAL_SACRAMENT_OPTION = 'external:';
 
 export function initialWorkForm(churchId = ''): WorkFormState {
   return {
@@ -36,6 +45,7 @@ export function initialWorkForm(churchId = ''): WorkFormState {
     totalAttendees: '',
     initiatedAttendees: '',
     sacraments: [emptySacramentRow],
+    externalSacrament: false,
     contributionsCollected: ''
   };
 }
@@ -54,11 +64,22 @@ export function workToForm(work: Work): WorkFormState {
     hymnalText: work.hymnalText ?? '',
     totalAttendees: numberText(work.attendees.total),
     initiatedAttendees: numberText(work.attendees.initiated),
-    sacraments: work.sacraments.length
+    sacraments: work.sacraments.length && !work.externalSacrament
       ? work.sacraments.map(entry => ({ itemId: entry.itemId, quantity: numberText(entry.quantity) }))
       : [emptySacramentRow],
-    contributionsCollected: numberText(work.contributions.collected)
+    externalSacrament: work.externalSacrament,
+    contributionsCollected: work.externalSacrament ? '' : numberText(work.contributions.collected)
   };
+}
+
+/**
+ * Picks a batch, or Daime from outside the ICEFLU stocks, for the first row. The outside
+ * option stands for the whole work, so it leaves a single empty row behind.
+ */
+export function chooseFirstSacrament(form: Pick<WorkFormState, 'sacraments'>, value: string): Pick<WorkFormState, 'sacraments' | 'externalSacrament'> {
+  if (value === EXTERNAL_SACRAMENT_OPTION) return { sacraments: [emptySacramentRow], externalSacrament: true };
+  const [first = emptySacramentRow, ...rest] = form.sacraments;
+  return { sacraments: [{ ...first, itemId: value }, ...rest], externalSacrament: false };
 }
 
 // ─── parsing ───────────────────────────────────────────────────────────────────
@@ -197,6 +218,9 @@ export function validateWorkForm(form: WorkFormState, options: { today: string }
   if (initiated === null) errors.push('initiatedAttendees');
   if (total !== null && initiated !== null && initiated > total) errors.push('initiatedAboveTotal');
 
+  // Daime from outside the ICEFLU stocks names no batch and leaves the contributions out.
+  if (form.externalSacrament) return errors;
+
   if (form.sacraments.length === 0 || form.sacraments.some(row => !row.itemId)) errors.push('sacramentItem');
   if (form.sacraments.some(row => {
     const quantity = parseDecimal(row.quantity);
@@ -245,7 +269,7 @@ export function buildWorkInput(args: {
   const isOther = form.workTypeId === OTHER_WORK_TYPE_ID;
   const workType = workTypes.find(type => type.id === form.workTypeId);
 
-  const sacraments = form.sacraments.flatMap((row): WorkSacrament[] => {
+  const sacraments = form.externalSacrament ? [] : form.sacraments.flatMap((row): WorkSacrament[] => {
     const quantity = parseDecimal(row.quantity) ?? 0;
     const option = sacramentOptions.find(entry => entry.item.id === row.itemId);
     if (option) {
@@ -278,8 +302,9 @@ export function buildWorkInput(args: {
       initiated: parseCount(form.initiatedAttendees) ?? 0
     },
     sacraments,
+    externalSacrament: form.externalSacrament,
     contributions: {
-      collected: parseDecimal(form.contributionsCollected) ?? 0
+      collected: form.externalSacrament ? 0 : parseDecimal(form.contributionsCollected) ?? 0
     },
     icefluQuota: existing ? existing.icefluQuota : rates
   };
@@ -287,12 +312,17 @@ export function buildWorkInput(args: {
 
 // ─── ICEFLU Brazil quota ───────────────────────────────────────────────────────
 
+/** Free places a work is entitled to, and how many of them its members or fardados used. */
+export type FreePlacesApplied = { entitled: number; applied: number };
+
 export type WorkQuota = {
   /** The share of the contributions collected. */
   share: number;
-  /** People charged `initiatedRate`: ICEFLU members, or fardados at a church joining ICEFLU. */
+  /** ICEFLU members, or fardados at a church joining ICEFLU; all but the free places are charged `initiatedRate`. */
   initiated: number;
   initiatedRate: number;
+  /** Null for records saved before free places existed. */
+  freePlaces: FreePlacesApplied | null;
   /** People charged `visitorRate`. */
   visitors: number;
   visitorRate: number;
@@ -307,6 +337,8 @@ export type WorkQuota = {
 export type WorkQuotaPreview = {
   share: number | null;
   initiated: number | null;
+  /** Null until the counts are valid, and for records saved before free places existed. */
+  freePlaces: FreePlacesApplied | null;
   /** Null for an ICEFLU church until the work type says whether it is in the official calendar. */
   initiatedRate: number | null;
   visitors: number | null;
@@ -353,6 +385,29 @@ export function minimumHeads(total: number, initiated: number, everyoneAsVisitor
     : { initiated, visitors: Math.max(0, total - initiated) };
 }
 
+/**
+ * The free places for this many participants (requester's note of 2026-12-17): one up to
+ * ten, two from eleven. Null for rates saved before free places existed, which keep their
+ * amounts; none for a work nobody attended.
+ */
+export function freePlacesFor(rates: WorkQuotaRates, total: number): number | null {
+  if (rates.category !== 'iceflu' && rates.category !== 'approaching') return null;
+  const free = rates.freePlaces;
+  if (!free) return null;
+  if (total <= 0) return 0;
+  return total <= free.threshold ? free.atMost : free.above;
+}
+
+/** Free places come off the members or fardados only, and never below none of them. */
+function applyFreePlaces(rates: WorkQuotaRates, total: number, initiated: number): FreePlacesApplied | null {
+  const entitled = freePlacesFor(rates, total);
+  return entitled === null ? null : { entitled, applied: Math.min(entitled, initiated) };
+}
+
+function minimumAmount(heads: { initiated: number; visitors: number }, free: FreePlacesApplied | null, rates: { initiatedRate: number; visitorRate: number }) {
+  return roundCents((heads.initiated - (free?.applied ?? 0)) * rates.initiatedRate + heads.visitors * rates.visitorRate);
+}
+
 /** Null for a non-ICEFLU church, which owes ICEFLU Brazil nothing. */
 export function computeWorkQuota(args: {
   collected: number;
@@ -366,11 +421,14 @@ export function computeWorkQuota(args: {
   const share = shareOf(args.collected, rates);
   const applied = minimumRates(rates, args.officialCalendar);
   const heads = minimumHeads(args.total, args.initiated, applied.everyoneAsVisitors);
-  const minimum = roundCents(heads.initiated * applied.initiatedRate + heads.visitors * applied.visitorRate);
-  return { share, ...heads, ...applied, minimum, owed: Math.max(share, minimum) };
+  const freePlaces = applyFreePlaces(rates, args.total, heads.initiated);
+  const minimum = minimumAmount(heads, freePlaces, applied);
+  return { share, ...heads, ...applied, freePlaces, minimum, owed: Math.max(share, minimum) };
 }
 
-export function workQuota(work: Pick<Work, 'attendees' | 'contributions' | 'officialCalendar' | 'icefluQuota'>): WorkQuota | null {
+/** Null for a non-ICEFLU church, and for a work held with Daime from outside the ICEFLU stocks, which skips the calculation. */
+export function workQuota(work: Pick<Work, 'attendees' | 'contributions' | 'officialCalendar' | 'icefluQuota' | 'externalSacrament'>): WorkQuota | null {
+  if (work.externalSacrament) return null;
   return computeWorkQuota({
     collected: work.contributions.collected,
     total: work.attendees.total,
@@ -397,13 +455,13 @@ export function formWorkQuota(form: WorkFormState, officialCalendar: boolean | n
   const heads = applied === null || total === null || initiated === null || initiated > total
     ? null
     : minimumHeads(total, initiated, applied.everyoneAsVisitors);
-  const minimum = heads === null || applied === null
-    ? null
-    : roundCents(heads.initiated * applied.initiatedRate + heads.visitors * applied.visitorRate);
+  const freePlaces = heads === null || total === null ? null : applyFreePlaces(rates, total, heads.initiated);
+  const minimum = heads === null || applied === null ? null : minimumAmount(heads, freePlaces, applied);
   const owed = share === null || minimum === null ? null : Math.max(share, minimum);
   return {
     share,
     initiated: heads?.initiated ?? null,
+    freePlaces,
     initiatedRate: applied?.initiatedRate ?? null,
     visitors: heads?.visitors ?? null,
     visitorRate: applied?.visitorRate ?? rates.visitorRate,
@@ -470,6 +528,26 @@ export function parseQuotaCatalog(form: QuotaCatalogForm): QuotaCatalog | null {
 }
 
 // ─── display ───────────────────────────────────────────────────────────────────
+
+/**
+ * A member's name as written in their profile: first name and surname, else the full name,
+ * else the account's display name (a Google sign-in may carry another name).
+ */
+export function profileName(user: { firstName?: string; surname?: string; fullName?: string; displayName?: string }) {
+  const parts = [user.firstName?.trim(), user.surname?.trim()].filter(Boolean);
+  return parts.length ? parts.join(' ') : user.fullName?.trim() || user.displayName?.trim() || '';
+}
+
+/** Church managers by the name of their church, then by their own name. */
+export function sortManagersByChurch<T extends { churchIds: string[]; name: string }>(
+  managers: readonly T[],
+  churchName: (id: string) => string
+): T[] {
+  const firstChurch = (manager: T) => (manager.churchIds.length ? churchName(manager.churchIds[0]) : '');
+  return [...managers].sort((a, b) =>
+    firstChurch(a).localeCompare(firstChurch(b), undefined, { sensitivity: 'base' })
+    || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+}
 
 export function formatWorkDate(value: string, locale: SiteLocale) {
   return formatSacramentDate(value, locale) || '—';

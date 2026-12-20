@@ -84,7 +84,8 @@ const copyByLocale: Record<SiteLocale, Copy> = {
       'leader-self-nominated': 'Inscrição sem igreja de referência',
       'applicant-outcome': 'Resultado da inscrição no evento',
       'payment-review': 'Verificação do pagamento',
-      'transfer-confirmation': 'Transferência de Sacramento'
+      'transfer-confirmation': 'Transferência de Sacramento',
+      'treasurer-approval': 'Doação ao tesoureiro'
     }
   },
   en: {
@@ -140,7 +141,8 @@ const copyByLocale: Record<SiteLocale, Copy> = {
       'leader-self-nominated': 'Registration without a reference church',
       'applicant-outcome': 'Event registration outcome',
       'payment-review': 'Payment verification',
-      'transfer-confirmation': 'Sacrament transfer'
+      'transfer-confirmation': 'Sacrament transfer',
+      'treasurer-approval': 'Donation sent to the treasurer'
     }
   },
   es: {
@@ -196,7 +198,8 @@ const copyByLocale: Record<SiteLocale, Copy> = {
       'leader-self-nominated': 'Inscripción sin iglesia de referencia',
       'applicant-outcome': 'Resultado de la inscripción al evento',
       'payment-review': 'Verificación del pago',
-      'transfer-confirmation': 'Transferencia de Sacramento'
+      'transfer-confirmation': 'Transferencia de Sacramento',
+      'treasurer-approval': 'Donación enviada al tesorero'
     }
   },
   it: {
@@ -252,7 +255,8 @@ const copyByLocale: Record<SiteLocale, Copy> = {
       'leader-self-nominated': 'Registrazione senza chiesa di riferimento',
       'applicant-outcome': "Esito della registrazione all'evento",
       'payment-review': 'Verifica del pagamento',
-      'transfer-confirmation': 'Trasferimento di Sacramento'
+      'transfer-confirmation': 'Trasferimento di Sacramento',
+      'treasurer-approval': 'Donazione inviata al tesoriere'
     }
   }
 };

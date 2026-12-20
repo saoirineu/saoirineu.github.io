@@ -31,6 +31,7 @@ import {
   CUSTODIAN,
   EVENTADMIN,
   EVENT_ID,
+  FREE_PLACES,
   IMPORTED_MEMBER,
   MANAGER,
   NEWBIE,
@@ -471,6 +472,31 @@ describe('guard — event registrations stay owner-scoped', () => {
       })
     );
   });
+  // Room types and contributions by membership (requester's note, 2026-12-14).
+  it('[guard] a registration may answer the membership question, with one of its three answers only', async () => {
+    const file = (overrides: Record<string, unknown>) =>
+      setDoc(doc(as(ALICE), 'events', EVENT_ID, 'registrations', 'reg-new'), { ...registrationFixture(overrides), submittedAt: serverTimestamp() });
+    await assertFails(file({ membership: 'iceflu-brazil' }));
+    await assertFails(file({ membership: true }));
+    await assertSucceeds(file({ membership: 'iceflu-foreign' }));
+  });
+
+  it('[guard] the contribution may carry meals, as a non-negative amount', async () => {
+    const file = (contribution: Record<string, unknown>) =>
+      setDoc(doc(as(ALICE), 'events', EVENT_ID, 'registrations', 'reg-new'), { ...registrationFixture({ contribution }), submittedAt: serverTimestamp() });
+    const base = { nights: 3, lodging: 75, spiritualWorks: 50, extras: 0, total: 215 };
+    await assertFails(file({ ...base, meals: -1 }));
+    await assertFails(file({ ...base, meals: 'ninety' }));
+    await assertFails(file({ ...base, breakfast: 10 }));
+    await assertSucceeds(file({ ...base, meals: 90 }));
+  });
+
+  it('[guard] the owner can move to another room type, or answer the membership question, while pending', async () => {
+    const ref = doc(as(ALICE), 'events', EVENT_ID, 'registrations', REGISTRATION_ID);
+    await assertSucceeds(updateDoc(ref, { capacityBucket: 'Camerata', membership: 'iceflu-italia' }));
+    await assertSucceeds(updateDoc(ref, { capacityBucket: deleteField() }));
+    await assertFails(updateDoc(ref, { membership: 'member' }));
+  });
 });
 
 describe('guard — consents and settings', () => {
@@ -598,11 +624,11 @@ describe('guard — work records are church-scoped', () => {
 
   it('[guard] a new record takes the rates in force for its church\'s category and keeps them', async () => {
     const record = (icefluQuota: Record<string, unknown>) => ({ ...workFixture({ icefluQuota }), ...created(MANAGER) });
-    const iceflu = { category: 'iceflu', sharePercent: 50, memberOfficialRate: 0, memberOtherRate: 20, visitorRate: 25 };
+    const iceflu = { category: 'iceflu', sharePercent: 50, memberOfficialRate: 0, memberOtherRate: 20, visitorRate: 25, freePlaces: FREE_PLACES };
     await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record({ ...iceflu, sharePercent: 0 })));
     await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record({ ...iceflu, memberOtherRate: 0 })));
     // Another category's rates, or the shapes used before categories, are refused for new records.
-    await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record({ category: 'approaching', sharePercent: 50, fardatoRate: 20, visitorRate: 25 })));
+    await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record({ category: 'approaching', sharePercent: 50, fardatoRate: 20, visitorRate: 25, freePlaces: FREE_PLACES })));
     await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record({ category: 'other' })));
     await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record({ sharePercent: 50, memberRate: 20, visitorRate: 25 })));
     await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record({ sharePercent: 50, minimumPerPerson: 25 })));
@@ -615,7 +641,7 @@ describe('guard — work records are church-scoped', () => {
         transport: { litreRate: 100, gelKgRate: 200 }
       });
     });
-    const newer = { category: 'iceflu', sharePercent: 40, memberOfficialRate: 5, memberOtherRate: 22, visitorRate: 30 };
+    const newer = { category: 'iceflu', sharePercent: 40, memberOfficialRate: 5, memberOtherRate: 22, visitorRate: 30, freePlaces: FREE_PLACES };
     await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record(iceflu)));
     await assertSucceeds(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record(newer)));
 
@@ -627,7 +653,7 @@ describe('guard — work records are church-scoped', () => {
 
   it('[guard] the category comes from the church: joining ICEFLU, or another line', async () => {
     const record = (icefluQuota: Record<string, unknown>) => ({ ...workFixture({ icefluQuota }), ...created(MANAGER) });
-    const approaching = { category: 'approaching', sharePercent: 50, fardatoRate: 20, visitorRate: 25 };
+    const approaching = { category: 'approaching', sharePercent: 50, fardatoRate: 20, visitorRate: 25, freePlaces: FREE_PLACES };
     await testEnv.withSecurityRulesDisabled(async context => {
       await setDoc(doc(context.firestore(), 'churches', 'church-1'), { name: 'Stella Azzurra', lineage: 'ICEFLU', category: 'approaching' });
     });
@@ -649,7 +675,7 @@ describe('guard — work records are church-scoped', () => {
     });
     await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record(workFixture().icefluQuota)));
     await assertSucceeds(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), record({
-      category: 'iceflu', sharePercent: 45, memberOfficialRate: 0, memberOtherRate: 20, visitorRate: 25
+      category: 'iceflu', sharePercent: 45, memberOfficialRate: 0, memberOtherRate: 20, visitorRate: 25, freePlaces: FREE_PLACES
     })));
   });
 
@@ -963,6 +989,121 @@ describe('guard — work records are church-scoped', () => {
     await assertFails(updateDoc(doc(as(ADMIN), 'churches', 'church-1'), { category: 'ICEFLU' }));
     await assertFails(updateDoc(doc(as(ALICE), 'churches', 'church-1'), { category: 'approaching' }));
   });
+
+  // "Sacramento di altra provenienza" (requester's note, 2026-12-17).
+  describe('a work served with Daime from outside the ICEFLU stocks', () => {
+    const external = (extra: Record<string, unknown> = {}, who: { uid: string } = MANAGER) => {
+      const fixture: Record<string, unknown> = workFixture();
+      delete fixture.sacrament;
+      delete fixture.contributions;
+      return { ...fixture, externalSacrament: true, ...extra, ...created(who) };
+    };
+
+    it('[guard] is recorded with no batch and no contributions', async () => {
+      await assertSucceeds(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), external()));
+      await assertSucceeds(setDoc(doc(as(ADMIN), 'trabalhos', 'new-admin'), external({}, ADMIN)));
+    });
+
+    it('[guard] books no Daime and declares no contributions', async () => {
+      const one = { stockId: 'stock-1', itemId: 'item-1', quantity: 0.5, unit: 'L' };
+      await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), external({ sacrament: one })));
+      await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), external({ sacraments: [one] })));
+      await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), external({ contributions: { collected: 400 } })));
+      await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), external({ externalSacrament: 'yes' })));
+    });
+
+    it('[guard] the flag is there only when true: an ordinary work still needs its batch and contributions', async () => {
+      await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), { ...workFixture({ externalSacrament: false }), ...created(MANAGER) }));
+      await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), external({ externalSacrament: false })));
+    });
+
+    it('[guard] an ordinary record can switch to it, and back', async () => {
+      const ref = doc(as(MANAGER), 'trabalhos', 'work-pre');
+      await assertSucceeds(updateDoc(ref, {
+        externalSacrament: true, sacrament: deleteField(), contributions: deleteField(), ...edited(MANAGER)
+      }));
+      await assertSucceeds(updateDoc(ref, {
+        externalSacrament: deleteField(), sacraments: [workFixture().sacrament], contributions: { collected: 300 }, ...edited(MANAGER)
+      }));
+    });
+  });
+
+  // "Approva definitivamente" (requester's note, 2026-12-17).
+  describe('the manager\'s definitive approval', () => {
+    const finalize = (who: { uid: string }) => ({ finalizedAt: serverTimestamp(), finalizedBy: who.uid, ...edited(who) });
+    const finalized = async (id: string, extra: Record<string, unknown> = {}) => {
+      await testEnv.withSecurityRulesDisabled(async context => {
+        await setDoc(doc(context.firestore(), 'trabalhos', id), {
+          ...workFixture(extra), createdBy: MANAGER.uid, createdAt: new Date(), updatedBy: MANAGER.uid, updatedAt: new Date(),
+          finalizedAt: new Date(), finalizedBy: MANAGER.uid
+        });
+      });
+    };
+
+    it('[guard] a manager gives it in their own name, at the time of the write', async () => {
+      const ref = doc(as(MANAGER), 'trabalhos', 'work-pre');
+      await assertFails(updateDoc(ref, { finalizedAt: serverTimestamp(), finalizedBy: ADMIN.uid, ...edited(MANAGER) }));
+      await assertFails(updateDoc(ref, { finalizedAt: new Date('2026-12-01'), finalizedBy: MANAGER.uid, ...edited(MANAGER) }));
+      await assertFails(updateDoc(ref, { finalizedAt: serverTimestamp(), ...edited(MANAGER) }));
+      await assertSucceeds(updateDoc(ref, finalize(MANAGER)));
+    });
+
+    it('[guard] a new record is never filed already approved', async () => {
+      await assertFails(setDoc(doc(as(MANAGER), 'trabalhos', 'new'), { ...workFixture(), ...created(MANAGER), finalizedAt: serverTimestamp(), finalizedBy: MANAGER.uid }));
+      await assertFails(setDoc(doc(as(ADMIN), 'trabalhos', 'new'), { ...workFixture(), ...created(ADMIN), finalizedAt: serverTimestamp(), finalizedBy: ADMIN.uid }));
+    });
+
+    it('[guard] a manager can give it to a record an admin reviewed, which keeps the review', async () => {
+      const ref = doc(as(MANAGER), 'trabalhos', 'work-reviewed');
+      await assertFails(updateDoc(ref, { ...finalize(MANAGER), hymnalText: 'O Cruzeiro' }));
+      await assertSucceeds(updateDoc(ref, finalize(MANAGER)));
+    });
+
+    it('[guard] locks the record for managers: no edit, no delete, no lifting it', async () => {
+      await finalized('work-final');
+      const ref = doc(as(MANAGER), 'trabalhos', 'work-final');
+      await assertFails(updateDoc(ref, { hymnalText: 'O Cruzeiro', ...edited(MANAGER) }));
+      await assertFails(updateDoc(ref, { finalizedAt: deleteField(), finalizedBy: deleteField(), ...edited(MANAGER) }));
+      await assertFails(updateDoc(ref, finalize(MANAGER)));
+      await assertFails(deleteDoc(ref));
+    });
+
+    it('[guard] an admin can still correct the record, lift the approval, or delete it', async () => {
+      await finalized('work-final');
+      const ref = doc(as(ADMIN), 'trabalhos', 'work-final');
+      await assertSucceeds(updateDoc(ref, { hymnalText: 'O Cruzeiro', ...edited(ADMIN) }));
+      await assertSucceeds(updateDoc(ref, {
+        reviewStatus: 'reviewed', reviewedBy: ADMIN.uid, reviewedAt: serverTimestamp(), ...edited(ADMIN)
+      }));
+      await assertFails(updateDoc(ref, { finalizedBy: ADMIN.uid, ...edited(ADMIN) }));
+      await assertSucceeds(updateDoc(ref, { finalizedAt: deleteField(), finalizedBy: deleteField(), ...edited(ADMIN) }));
+      // Lifted, the manager can work on it again.
+      await assertSucceeds(updateDoc(doc(as(MANAGER), 'trabalhos', 'work-final'), {
+        hymnalText: 'Nova Jerusalém', reviewStatus: 'pre-approved', reviewedAt: deleteField(), reviewedBy: deleteField(), ...edited(MANAGER)
+      }));
+      await finalized('work-final-2');
+      await assertSucceeds(deleteDoc(doc(as(ADMIN), 'trabalhos', 'work-final-2')));
+    });
+
+    it('[guard] two batches from two stocks stay within the rules budget when approving or correcting', async () => {
+      const rows = [
+        { stockId: 'stock-1', itemId: 'item-1', quantity: 0.5, unit: 'L' },
+        { stockId: 'stock-shared', itemId: 'item-shared', quantity: 0.3, unit: 'L' }
+      ];
+      await testEnv.withSecurityRulesDisabled(async context => {
+        const fixture: Record<string, unknown> = {
+          ...workFixture({ sacraments: rows }), createdBy: MANAGER.uid, createdAt: new Date(), updatedBy: MANAGER.uid, updatedAt: new Date()
+        };
+        delete fixture.sacrament;
+        await setDoc(doc(context.firestore(), 'trabalhos', 'work-two'), fixture);
+      });
+      await assertSucceeds(updateDoc(doc(as(MANAGER), 'trabalhos', 'work-two'), { hymnalText: 'O Cruzeiro', ...finalize(MANAGER) }));
+      await assertSucceeds(updateDoc(doc(as(ADMIN), 'trabalhos', 'work-two'), { hymnalText: 'Nova Jerusalém', ...edited(ADMIN) }));
+      await assertSucceeds(updateDoc(doc(as(SUPERADMIN), 'trabalhos', 'work-two'), {
+        sacraments: [rows[0], { ...rows[1], quantity: 0.4 }], ...edited(SUPERADMIN)
+      }));
+    });
+  });
 });
 
 // Another custodian, standing in for the second of ICEFLU Italia's two.
@@ -1250,6 +1391,42 @@ describe('guard — ICEFLU donations are church-scoped', () => {
     await assertFails(deleteDoc(doc(as(MANAGER), 'icefluDonations', 'don-other-church')));
     await assertSucceeds(deleteDoc(doc(as(MANAGER), 'icefluDonations', 'don-pre')));
     await assertSucceeds(deleteDoc(doc(as(ADMIN), 'icefluDonations', 'don-reviewed')));
+  });
+  // "Invia al tesoriere per approvazione" (requester's note, 2026-12-17).
+  describe('sending a donation to the treasurer', () => {
+    const send = (who: { uid: string }) => ({ finalizedAt: serverTimestamp(), finalizedBy: who.uid, ...edited(who) });
+
+    it('[guard] is done in the sender\'s own name, never on a new record', async () => {
+      const ref = doc(as(MANAGER), 'icefluDonations', 'don-pre');
+      await assertFails(updateDoc(ref, { finalizedAt: serverTimestamp(), finalizedBy: ADMIN.uid, ...edited(MANAGER) }));
+      await assertFails(setDoc(doc(as(MANAGER), 'icefluDonations', 'don-new'), {
+        ...donationFixture('don-new'), ...created(MANAGER), finalizedAt: serverTimestamp(), finalizedBy: MANAGER.uid
+      }));
+      await assertSucceeds(updateDoc(ref, send(MANAGER)));
+    });
+
+    it('[guard] works on a reviewed donation too, and then locks it for managers', async () => {
+      const ref = doc(as(MANAGER), 'icefluDonations', 'don-reviewed');
+      await assertFails(updateDoc(ref, { ...send(MANAGER), amount: 999 }));
+      await assertSucceeds(updateDoc(ref, send(MANAGER)));
+      await assertFails(updateDoc(ref, { amount: 400, reviewStatus: 'pre-approved', reviewedAt: deleteField(), reviewedBy: deleteField(), ...edited(MANAGER) }));
+      await assertFails(updateDoc(ref, { finalizedAt: deleteField(), finalizedBy: deleteField(), ...edited(MANAGER) }));
+      await assertFails(updateDoc(ref, send(MANAGER)));
+    });
+
+    it('[guard] a sent donation cannot be deleted by a manager, even before review', async () => {
+      await assertSucceeds(updateDoc(doc(as(MANAGER), 'icefluDonations', 'don-pre'), send(MANAGER)));
+      await assertFails(deleteDoc(doc(as(MANAGER), 'icefluDonations', 'don-pre')));
+      await assertSucceeds(deleteDoc(doc(as(ADMIN), 'icefluDonations', 'don-pre')));
+    });
+
+    it('[guard] an admin can still correct it and lift the lock', async () => {
+      await assertSucceeds(updateDoc(doc(as(MANAGER), 'icefluDonations', 'don-pre'), send(MANAGER)));
+      const ref = doc(as(ADMIN), 'icefluDonations', 'don-pre');
+      await assertSucceeds(updateDoc(ref, { amount: 420, ...edited(ADMIN) }));
+      await assertSucceeds(updateDoc(ref, { finalizedAt: deleteField(), finalizedBy: deleteField(), ...edited(ADMIN) }));
+      await assertSucceeds(updateDoc(doc(as(MANAGER), 'icefluDonations', 'don-pre'), { amount: 410, ...edited(MANAGER) }));
+    });
   });
 });
 

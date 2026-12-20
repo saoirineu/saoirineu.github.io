@@ -2,7 +2,7 @@ import { initializeApp } from 'firebase-admin/app';
 import { getAuth, type UserRecord } from 'firebase-admin/auth';
 import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
-import { onDocumentCreated, onDocumentWritten } from 'firebase-functions/v2/firestore';
+import { onDocumentCreated, onDocumentUpdated, onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { onCall, onRequest, HttpsError } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { defineSecret, defineString } from 'firebase-functions/params';
@@ -13,7 +13,8 @@ import { evaluateThrottle, type ThrottleState } from './mailThrottle';
 import { isSelfNominatedLeader } from './leaderReference';
 import { computeCapacityRows, eventCapacityBuckets } from './eventCapacity';
 import { workExitChanges, workExitTransactions } from './workSacrament';
-import { buildTransferConfirmationMail, planTransferConfirmation } from './transferMail';
+import { buildTransferConfirmationMail, planTransferConfirmation, transferRecipient } from './transferMail';
+import { buildTreasurerRequestMail, planTreasurerRequest, TREASURER_EMAIL } from './treasurerMail';
 import { describeSendError, type MailGuard } from './mailQueue';
 import { createMailQueue, type PortalMail, type QueueOutcome } from './mailQueueRuntime';
 import { assertMailjetSuccess, buildMailjetPayload } from './mailjet';
@@ -822,15 +823,19 @@ export const onSacramentTransferEntry = onDocumentCreated(
     const plan = planTransferConfirmation({ entry, exit, sourceStock, destinationStock });
     if (!plan.send) {
       if (plan.reason === 'no-church') console.warn(`MAIL_TRANSFER_NO_CHURCH ${transactionId}`);
+      // Logged so a transfer that sent nothing can be told apart from one that sent its email.
+      else console.log(`MAIL_TRANSFER_SKIPPED ${transactionId} ${plan.reason}`);
       return;
     }
 
     const church = await read(`churches/${plan.churchId}`);
-    const leaderEmail = typeof church?.leaderEmail === 'string' ? church.leaderEmail.trim() : '';
-    if (!leaderEmail) {
-      console.warn(`MAIL_TRANSFER_NO_LEADER_EMAIL ${transactionId} church ${plan.churchId}`);
+    // The leader's email, or else the church's own (requester's note, 2026-12-14).
+    const recipient = transferRecipient(church);
+    if (!recipient) {
+      console.warn(`MAIL_TRANSFER_NO_LEADER_EMAIL ${transactionId} church ${plan.churchId} (no church email either)`);
       return;
     }
+    if (recipient.to === 'church') console.log(`MAIL_TRANSFER_TO_CHURCH_EMAIL ${transactionId} church ${plan.churchId}`);
 
     const churchName = typeof church?.name === 'string' ? church.name : plan.churchId;
     const refund = exit?.reimbursement as { churchId?: unknown; amount?: unknown } | undefined;
@@ -855,8 +860,53 @@ export const onSacramentTransferEntry = onDocumentCreated(
     // Undoing the transfer deletes this entry, which cancels an email still waiting to go out.
     const guard: MailGuard = { type: 'docField', path: `sacramentTransactions/${transactionId}`, field: 'transferExitId', oneOf: [exitId] };
     await deliverOrQueue(
-      { to: leaderEmail, subject: mail.subject, text: mail.text },
+      { to: recipient.email, subject: mail.subject, text: mail.text },
       { kind: 'transfer-confirmation', id: `transfer-${event.id}`, guard, retryAtOnce: true }
+    );
+  }
+);
+
+// A church manager sent a donation to the treasurer ("Invia al tesoriere per approvazione",
+// requester's note of 2026-12-17): ask ICEFLU Italia's administration to approve it.
+export const onDonationSentToTreasurer = onDocumentUpdated(
+  {
+    document: 'icefluDonations/{donationId}',
+    secrets: MAIL_SECRETS,
+  },
+  async event => {
+    const { donationId } = event.params;
+    const before = event.data?.before.data();
+    const after = event.data?.after.data();
+    const plan = planTreasurerRequest(before, after);
+    if (!plan.send || !after) return;
+
+    const db = getFirestore();
+    const [church, sender] = await Promise.all([
+      typeof after.churchId === 'string' && after.churchId ? db.doc(`churches/${after.churchId}`).get() : Promise.resolve(null),
+      db.doc(`users/${plan.sentBy}`).get(),
+    ]);
+    const churchData = church?.data();
+    const senderData = sender.data();
+    const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+    const senderName = [text(senderData?.firstName), text(senderData?.surname)].filter(Boolean).join(' ')
+      || text(senderData?.fullName)
+      || text(senderData?.displayName);
+
+    const mail = buildTreasurerRequestMail({
+      portalName: PORTAL_NAME,
+      portalDescription: PORTAL_DESCRIPTION_IT,
+      donationsUrl: `${appBaseUrl.value().replace(/\/$/, '')}/donations`,
+      donation: after,
+      churchName: text(churchData?.name) || text(after.churchName) || String(after.churchId ?? ''),
+      sender: { name: senderName, email: text(senderData?.email) },
+    });
+
+    console.log(`MAIL_TREASURER_REQUEST ${donationId} sent by ${plan.sentBy}`);
+    // Lifting the lock before the email leaves cancels it.
+    const guard: MailGuard = { type: 'docField', path: `icefluDonations/${donationId}`, field: 'finalizedBy', oneOf: [plan.sentBy] };
+    await deliverOrQueue(
+      { to: TREASURER_EMAIL, subject: mail.subject, text: mail.text },
+      { kind: 'treasurer-approval', id: `treasurer-${event.id}`, guard, retryAtOnce: true }
     );
   }
 );

@@ -7,11 +7,22 @@ import { FileUploadField } from '../components/FileUploadField';
 import { InfoTooltip } from '../components/InfoTooltip';
 import { formatDateTime } from '../lib/dateFormat';
 import { consentFormUrl, consentFormVariant, eventConsentNeeded, fetchUserConsents } from '../lib/consents';
-import { fetchEvent, type EventLocale } from '../lib/events';
+import {
+  chargesWorksByMembership,
+  eventRoom,
+  fetchEvent,
+  type EventLocale,
+  type EventMembership,
+  type EventPricing,
+  type EventRoom,
+  type EventWorkCategory,
+  type MembershipRates
+} from '../lib/events';
 import {
   calculateEventCautionDeposit,
   calculateEventContribution,
   createEventRegistration,
+  eventRegistrationRequirements,
   fetchEventCapacity,
   fetchMyEventRegistration,
   resolveEventDocumentUrl,
@@ -26,7 +37,7 @@ import { uploadAccept } from '../lib/uploads';
 import { useAuth } from '../providers/useAuth';
 import { useSiteLocale } from '../providers/useSiteLocale';
 import { useSystemRole } from '../providers/useSystemRole';
-import { registrationCopyByLocale } from './events/registrationCopy';
+import { registrationCopyByLocale, type RegistrationCopy } from './events/registrationCopy';
 
 type DocumentState = { paymentProof: File | null; consentDocument: File | null };
 
@@ -46,7 +57,9 @@ const initialValues: EventRegistrationFormValues = {
   checkIn: '',
   checkOut: '',
   selectedWorks: [],
-  needsExtraLinen: false
+  needsExtraLinen: false,
+  capacityBucket: '',
+  membership: ''
 };
 
 function formatCurrency(value: number) {
@@ -67,6 +80,80 @@ function Field({ label, children }: { label: ReactNode; children: ReactNode }) {
 }
 
 const inputClass = 'w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm shadow-sm';
+
+function workCategoryLabel(category: EventWorkCategory, copy: RegistrationCopy) {
+  return category === 'cura' ? copy.workCategoryCura : copy.workCategoryOfficial;
+}
+
+function roomInclusions(room: EventRoom, copy: RegistrationCopy) {
+  return [room.mealsIncluded ? copy.roomMealsIncluded : '', room.linenIncluded ? copy.roomLinenIncluded : ''].filter(Boolean);
+}
+
+function roomOptionLabel(room: EventRoom, copy: RegistrationCopy, availability: string) {
+  const price = room.pricePerPlace !== undefined ? `${formatCurrency(room.pricePerPlace)} ${copy.priceTableRoomPlace}` : '';
+  return [room.name, price, ...roomInclusions(room, copy), availability].filter(Boolean).join(' · ');
+}
+
+/**
+ * The stay prices. Counted in total slots: lodging, meals and extra linen. By room type:
+ * each type's price per place, then meals and extra linen only where some type lacks them
+ * (meals also serve those who come for the meals alone).
+ */
+function stayPriceRows(rooms: EventRoom[] | null, pricing: EventPricing, copy: RegistrationCopy): [string, string][] {
+  const perNight = (value: number) => `${formatCurrency(value)} / ${copy.priceTablePerNight}`;
+  if (!rooms) {
+    return [
+      [copy.priceTableLodging, perNight(pricing.lodgingNightRate)],
+      [copy.priceTableMeals, perNight(pricing.mealsNightRate)],
+      [copy.priceTableExtraLinen, formatCurrency(pricing.extraLinen)]
+    ];
+  }
+  return [
+    ...rooms.map((room): [string, string] => [
+      [room.name, ...roomInclusions(room, copy)].join(' · '),
+      `${formatCurrency(room.pricePerPlace ?? pricing.lodgingNightRate)} ${copy.priceTableRoomPlace}`
+    ]),
+    [`${copy.priceTableMeals} (${copy.priceTableMealsWhere})`, perNight(pricing.mealsNightRate)],
+    ...(rooms.some(room => !room.linenIncluded) ? [[copy.priceTableExtraLinen, formatCurrency(pricing.extraLinen)] as [string, string]] : [])
+  ];
+}
+
+/** Contributions by membership: each work by its category; visitors pay one rate for any work. */
+function MembershipPriceTable({ rates, copy }: { rates: MembershipRates | undefined; copy: RegistrationCopy }) {
+  const cell = 'px-1.5 py-2 sm:px-3';
+  const amount = (value: number | undefined) => formatCurrency(value ?? 0);
+  return (
+    <div>
+      <h3 className="mb-2 text-xs font-semibold uppercase tracking-[0.15em] text-slate-500">
+        {copy.priceTableWorksHeading} ({copy.priceTablePerWork})
+      </h3>
+      <div className="overflow-x-auto rounded-2xl border border-slate-200">
+        <table className="w-full border-collapse text-xs sm:text-sm">
+          <thead>
+            <tr className="bg-slate-50 text-slate-600">
+              <th className={`${cell} text-left font-medium`}></th>
+              <th className={`${cell} text-right font-medium`}>{copy.workCategoryCura}</th>
+              <th className={`${cell} text-right font-medium`}>{copy.workCategoryOfficial}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {([[copy.priceTierItalia, rates?.italia], [copy.priceTierForeign, rates?.foreign]] as const).map(([label, byCategory]) => (
+              <tr key={label} className="border-t border-slate-100">
+                <td className={`${cell} text-slate-600`}>{label}</td>
+                <td className={`${cell} text-right font-semibold text-slate-900`}>{amount(byCategory?.cura)}</td>
+                <td className={`${cell} text-right font-semibold text-slate-900`}>{amount(byCategory?.official)}</td>
+              </tr>
+            ))}
+            <tr className="border-t border-slate-100">
+              <td className={`${cell} text-slate-600`}>{copy.priceTierVisitor}</td>
+              <td colSpan={2} className={`${cell} text-center font-semibold text-slate-900`}>{amount(rates?.visitor)}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
 const consentLinkClass = 'font-semibold text-blue-600 underline underline-offset-2 hover:text-blue-800';
 
 export default function EventRegistrationPage() {
@@ -183,7 +270,9 @@ export default function EventRegistrationPage() {
       checkIn: existing.checkIn ?? '',
       checkOut: existing.checkOut ?? '',
       selectedWorks: existing.selectedWorks,
-      needsExtraLinen: existing.needsExtraLinen
+      needsExtraLinen: existing.needsExtraLinen,
+      capacityBucket: existing.capacityBucket ?? '',
+      membership: existing.membership ?? ''
     });
     setRemovedDocs(new Set());
     const paths = { paymentProof: existing.paymentProofPath, consentDocument: existing.consentDocumentPath };
@@ -205,6 +294,12 @@ export default function EventRegistrationPage() {
   const capacity = capacityQuery.data ?? (event ? [{ id: 'total', capacity: totalEventCapacity(event), reserved: 0, available: totalEventCapacity(event) }] : []);
   const slotsAvailable = totalEventSlotsAvailable(capacity);
   const slotCapacity = event ? totalEventCapacity(event) : 0;
+  const requirements = event ? eventRegistrationRequirements(event) : {};
+  const byMembership = event ? chargesWorksByMembership(event) : false;
+  const byRoom = event?.capacityMode === 'rooms';
+  const room = event && values.attendanceMode === 'lodging' ? eventRoom(event, values.capacityBucket) : undefined;
+  // Extra linen is offered with lodging, and in rooms mode only with a type that does not include it.
+  const offersExtraLinen = values.attendanceMode === 'lodging' && (!byRoom || (!!room && !room.linenIncluded));
 
   const mutation = useMutation({
     mutationFn: async () => {
@@ -215,7 +310,7 @@ export default function EventRegistrationPage() {
       const validation = validateEventRegistration(values, documents, {
         paymentProofPath: keptPayment,
         consentDocumentPath: keptConsent
-      }, consentNeeded);
+      }, consentNeeded, requirements);
       if (validation) throw new Error(copy.errors[validation]);
 
       const input = {
@@ -227,13 +322,16 @@ export default function EventRegistrationPage() {
         centerLeader: values.centerLeader.trim(),
         centerLeaderEmail: values.centerLeaderEmail.trim() || undefined,
         isInitiated: values.isInitiated,
-        isIcefluMember: values.isIcefluMember,
+        // With contributions by membership, the answer to the membership question says it.
+        isIcefluMember: byMembership ? values.membership !== 'none' : values.isIcefluMember,
+        membership: byMembership && values.membership ? values.membership : undefined,
         isNovice: values.isNovice,
         attendanceMode: values.attendanceMode,
+        capacityBucket: byRoom && values.attendanceMode === 'lodging' ? values.capacityBucket : undefined,
         checkIn: values.attendanceMode === 'spiritual' ? undefined : values.checkIn || undefined,
         checkOut: values.attendanceMode === 'spiritual' ? undefined : values.checkOut || undefined,
         selectedWorks: values.selectedWorks,
-        needsExtraLinen: values.attendanceMode === 'lodging' ? values.needsExtraLinen : false,
+        needsExtraLinen: offersExtraLinen ? values.needsExtraLinen : false,
         phone: values.phone.trim() || undefined,
         email: values.email.trim() || undefined,
         contribution: contribution!,
@@ -388,8 +486,11 @@ export default function EventRegistrationPage() {
 
           <div className="space-y-4">
             <h2 className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-500">{copy.statusTitle}</h2>
-            <div className="grid gap-3 sm:grid-cols-3">
-              {([['isInitiated', copy.initiated], ['isIcefluMember', copy.icefluMember], ['isNovice', copy.novice]] as const).map(([field, label]) => {
+            <div className={`grid gap-3 ${byMembership ? 'sm:grid-cols-2' : 'sm:grid-cols-3'}`}>
+              {(byMembership
+                ? [['isInitiated', copy.initiated], ['isNovice', copy.novice]] as const
+                : [['isInitiated', copy.initiated], ['isIcefluMember', copy.icefluMember], ['isNovice', copy.novice]] as const
+              ).map(([field, label]) => {
                 const disabled = field === 'isNovice' && values.isInitiated;
                 const checked = !disabled && values[field];
                 return (
@@ -400,6 +501,20 @@ export default function EventRegistrationPage() {
                 );
               })}
             </div>
+            {byMembership ? (
+              <fieldset className="space-y-2">
+                <legend className="text-sm font-medium text-slate-700">{copy.membershipTitle}</legend>
+                <p className="text-xs text-slate-500">{copy.membershipHint}</p>
+                <div className="grid gap-2 sm:grid-cols-3">
+                  {([['iceflu-italia', copy.membershipItalia], ['iceflu-foreign', copy.membershipForeign], ['none', copy.membershipNone]] as [EventMembership, string][]).map(([option, label]) => (
+                    <label key={option} className={`flex items-center gap-3 rounded-2xl border px-4 py-3 text-sm ${values.membership === option ? 'border-slate-900 bg-white text-slate-900' : 'border-slate-200 bg-slate-50 text-slate-700'}`}>
+                      <input type="radio" name="membership" checked={values.membership === option} onChange={() => setField('membership', option)} />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            ) : null}
           </div>
 
           <div className="space-y-4">
@@ -424,7 +539,25 @@ export default function EventRegistrationPage() {
               </div>
             ) : null}
 
-            {values.attendanceMode === 'lodging' ? (
+            {byRoom && values.attendanceMode === 'lodging' ? (
+              <Field label={copy.room}>
+                <select className={inputClass} value={values.capacityBucket} onChange={e => setField('capacityBucket', e.target.value)}>
+                  <option value="">{copy.selectRoom}</option>
+                  {(event.rooms ?? []).map(option => {
+                    const left = capacity.find(row => row.id === option.name)?.available ?? option.capacity;
+                    // A registration keeps the place it holds, even in a type that is now full.
+                    const full = left <= 0 && existing?.capacityBucket !== option.name;
+                    return (
+                      <option key={option.name} value={option.name} disabled={full}>
+                        {roomOptionLabel(option, copy, full ? copy.roomFull : copy.roomPlacesLeft(left))}
+                      </option>
+                    );
+                  })}
+                </select>
+              </Field>
+            ) : null}
+
+            {offersExtraLinen ? (
               <div className="flex flex-col gap-2">
                 <p className="text-xs leading-5 text-slate-500">{copy.bedNote}</p>
                 <label className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
@@ -432,6 +565,8 @@ export default function EventRegistrationPage() {
                   {copy.extraLinen} (+{formatCurrency(event.pricing.extraLinen)})
                 </label>
               </div>
+            ) : room?.linenIncluded ? (
+              <p className="text-xs leading-5 text-slate-500">{copy.roomLinenIncludedNote}</p>
             ) : null}
           </div>
 
@@ -442,7 +577,10 @@ export default function EventRegistrationPage() {
               {event.works.map(work => (
                 <label key={work.id} className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
                   <input type="checkbox" checked={values.selectedWorks.includes(work.id)} onChange={() => toggleWork(work.id)} />
-                  {localized(work.label, locale) || formatDateTime(work.dateTime, locale)}
+                  <span>
+                    {localized(work.label, locale) || formatDateTime(work.dateTime, locale)}
+                    {byMembership && work.category ? <span className="ml-2 text-xs text-slate-500">({workCategoryLabel(work.category, copy)})</span> : null}
+                  </span>
                 </label>
               ))}
             </div>
@@ -498,6 +636,9 @@ export default function EventRegistrationPage() {
           <section className="rounded-[28px] border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
             <h2 className="text-lg font-semibold text-slate-900">{copy.priceTableTitle}</h2>
             <div className="mt-4 space-y-5 text-sm">
+              {byMembership ? (
+                <MembershipPriceTable rates={event.pricing.membershipRates} copy={copy} />
+              ) : (
               <div>
                 <h3 className="mb-2 text-xs font-semibold uppercase tracking-[0.15em] text-slate-500">{copy.priceTableWorksHeading}</h3>
                 <div className="overflow-x-auto rounded-2xl border border-slate-200">
@@ -526,14 +667,11 @@ export default function EventRegistrationPage() {
                   </table>
                 </div>
               </div>
+              )}
               <div>
                 <h3 className="mb-2 text-xs font-semibold uppercase tracking-[0.15em] text-slate-500">{copy.priceTableStayHeading}</h3>
                 <dl className="grid gap-2">
-                  {[
-                    [copy.priceTableLodging, `${formatCurrency(event.pricing.lodgingNightRate)} / ${copy.priceTablePerNight}`],
-                    [copy.priceTableMeals, `${formatCurrency(event.pricing.mealsNightRate)} / ${copy.priceTablePerNight}`],
-                    [copy.priceTableExtraLinen, formatCurrency(event.pricing.extraLinen)]
-                  ].map(([k, v]) => (
+                  {stayPriceRows(event.capacityMode === 'rooms' ? event.rooms ?? [] : null, event.pricing, copy).map(([k, v]) => (
                     <div key={k} className="flex items-center justify-between rounded-2xl bg-slate-50 px-4 py-2.5">
                       <dt className="text-slate-600">{k}</dt>
                       <dd className="font-semibold text-slate-900">{v}</dd>
@@ -547,7 +685,13 @@ export default function EventRegistrationPage() {
           <section className="rounded-[28px] border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
             <h2 className="text-lg font-semibold text-slate-900">{copy.contributionTitle}</h2>
             <dl className="mt-4 grid gap-3 text-sm">
-              {[[copy.nights, String(contribution!.nights)], [copy.lodging, formatCurrency(contribution!.lodging)], [copy.spiritualWorks, formatCurrency(contribution!.spiritualWorks)], [copy.extras, formatCurrency(contribution!.extras)]].map(([k, v]) => (
+              {[
+                [copy.nights, String(contribution!.nights)],
+                [copy.lodging, formatCurrency(contribution!.lodging)],
+                ...(contribution!.meals !== undefined ? [[copy.meals, formatCurrency(contribution!.meals)]] : []),
+                [copy.spiritualWorks, formatCurrency(contribution!.spiritualWorks)],
+                [copy.extras, formatCurrency(contribution!.extras)]
+              ].map(([k, v]) => (
                 <div key={k} className="flex items-center justify-between rounded-2xl bg-slate-50 px-4 py-3">
                   <dt className="text-slate-600">{k}</dt>
                   <dd className="font-semibold text-slate-900">{v}</dd>

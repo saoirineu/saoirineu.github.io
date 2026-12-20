@@ -5,7 +5,10 @@ export type ChurchChecklistOption = {
   detail?: string;
 };
 
-/** Multi-select of churches, for grants that cover several of them. */
+/**
+ * Multi-select of churches, for grants that cover several of them: one church per line, in
+ * the order given (callers sort them alphabetically), so the list reads top to bottom.
+ */
 export function ChurchChecklist({
   churches,
   selected,
@@ -16,7 +19,7 @@ export function ChurchChecklist({
   onChange: (ids: string[]) => void;
 }) {
   return (
-    <div className="grid max-h-56 grid-cols-1 gap-1 overflow-y-auto rounded-lg border border-slate-200 bg-white p-2 sm:grid-cols-2">
+    <div className="grid max-h-56 grid-cols-1 gap-1 overflow-y-auto rounded-lg border border-slate-200 bg-white p-2">
       {churches.map(church => (
         <label key={church.id} className="flex items-center gap-2 text-sm text-slate-700">
           <input

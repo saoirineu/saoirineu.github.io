@@ -268,7 +268,10 @@ An email stops being retried when:
   data, so a late email never contradicts it — a decision email only goes out if the
   profile still has that status, an admin notice only while the submission is still
   pending, a review request only until the leader or the administration has answered,
-  a confirmation link only while the address is unconfirmed;
+  a confirmation link only while the address is unconfirmed, a Sacrament transfer
+  confirmation only while the transfer exists, and a donation's request to the treasurer
+  (`treasurer-approval`, to amministrazione.iceflu@santodaime.it, see
+  [iceflu-donations.md](iceflu-donations.md)) only while the donation is still sent;
 - **it expires** (`failed`, logged as `MAIL_GAVE_UP`): after 24 hours for a
   confirmation link, 7 days for leader and payment review requests, 3 days otherwise.
 

@@ -85,7 +85,9 @@ From the requester's note:
 10. **A European-to-local transfer emails the local church's leader.** The Cloud Function
     `onSacramentTransferEntry` ([index.ts](../functions/src/index.ts), content in
     [transferMail.ts](../functions/src/transferMail.ts)) runs when a transfer's entry is created
-    in the destination stock. It writes to the `leaderEmail` of the church's record (*Chiese*).
+    in the destination stock. It writes to the `leaderEmail` of the church's record (*Chiese*),
+    or, when the leader has none, to the church's own `churchEmail` (requester's note,
+    2026-12-14).
     The church is the one charged with the transport refund, otherwise the only church the
     destination stock serves. The email gives the date, the source and destination stocks, the
     type of Sacrament (degree, concentration, form, origin and feitio), the quantity, the new
@@ -93,19 +95,52 @@ From the requester's note:
     emails, it is written in Italian, Portuguese, Spanish and English, with an English subject,
     and it goes through the mail queue ([email-delivery.md](email-delivery.md)).
     - No email for transfers between two stocks of the same kind, or from a stock not marked
-      European. None when the church has no `leaderEmail`, or the destination serves no church
-      or several and none is charged. Those cases log `MAIL_TRANSFER_NO_LEADER_EMAIL` or
-      `MAIL_TRANSFER_NO_CHURCH`.
-    - The transfer form names the address the email will go to, or warns in red that the church
-      has none. Saving with no address asks for confirmation first (requester's note,
-      2026-12-11), on a new transfer and on a plain exit turned into one. It does not block:
-      only admins can add the address in *Chiese*, and the custodian's transfer need not wait.
+      European (logged as `MAIL_TRANSFER_SKIPPED`, with the reason). None when the church has
+      neither a `leaderEmail` nor a `churchEmail`, or the destination serves no church or
+      several and none is charged. Those cases log `MAIL_TRANSFER_NO_LEADER_EMAIL` or
+      `MAIL_TRANSFER_NO_CHURCH`; a send to the church's address logs
+      `MAIL_TRANSFER_TO_CHURCH_EMAIL`.
+    - The transfer form names the address the email will go to (the leader's, or the
+      church's), or warns in red that the church has neither. Saving with no address asks for
+      confirmation first (requester's note, 2026-12-11), on a new transfer and on a plain exit
+      turned into one. It does not block: only admins can add the address in *Chiese*, and the
+      custodian's transfer need not wait.
+    - **Adding the address afterwards sends nothing.** The email is decided when the transfer is
+      saved. This is why no email reached Assisi in the 2026-12-11 test: every transfer of
+      2026-12-11 and 2026-12-13 logged `MAIL_TRANSFER_NO_LEADER_EMAIL`, and the address was
+      entered later. A transfer saved without an address has to be told by hand, or undone and
+      made again.
     - Correcting a transfer later sends nothing. Undoing it while the email is still queued
       cancels the email.
     - **Sender:** for now the portal's usual one. Moving to `stock@santodaime.eu` once that
       mailbox exists needs a sender carried per email through the queue and the Mailjet call,
       the santodaime.eu domain validated in Mailjet (SPF/DKIM), and a decision for the PHP
       fallback relay, which sends only as its own santodaime.it address.
+
+### Sending to the treasurer, and the export (2026-12-17)
+
+> Accanto a «Modifica» ed «Elimina», aggiungere il pulsante «Invia al tesoriere per
+> approvazione». Quando il gestore lo preme, il Portale rende definitiva la registrazione e
+> blocca ogni ulteriore modifica. Lo stesso pulsante deve attivare l'invio automatico di
+> un'email a amministrazione.iceflu@santodaime.it, con la richiesta al tesoriere di approvare
+> la donazione. Aggiungere anche qui «Esporta in Excel» per le righe selezionate.
+
+11. **"Invia al tesoriere per approvazione"** stamps `finalizedAt`/`finalizedBy`, the same
+    fields as the definitive approval of a work. From then on the church's managers can neither
+    edit nor delete the donation, nor remove its receipt; admins still can, and can lift the
+    lock ("Riapri"). Admins see the button too; a donation already reviewed can be sent.
+12. **The treasurer is emailed by the server.** `onDonationSentToTreasurer`
+    ([index.ts](../functions/src/index.ts), content in
+    [treasurerMail.ts](../functions/src/treasurerMail.ts)) runs when `finalizedAt` appears and
+    writes, in Italian, to `amministrazione.iceflu@santodaime.it`: church, date, amount,
+    reason (with the year, or the number of transfers refunded), recipient, method, the
+    receipt's file name, who sent it, and a link to the Donations page. The receipt is not
+    attached; the treasurer opens it in the portal, which needs an account with access to
+    donations (an admin). The email goes through the mail queue; lifting the lock before it
+    leaves cancels it, and sending the donation again after a lift sends a new one.
+13. **"Esporta in Excel"** downloads the ticked donations the filters show, as for works:
+    date, church, amount (a number), reason, year, transfers refunded, recipient, method,
+    receipt, review status and the day it was sent to the treasurer.
 
 ## How it works
 
@@ -127,10 +162,12 @@ removes the record, then its receipt.
 | --- | --- | --- | --- |
 | Read donations and receipts | own churches only | all | no |
 | Record a donation, upload a receipt | own churches, always `pre-approved` | any church | no |
-| Edit a donation | own churches; goes back to `pre-approved` | any; review status kept | no |
+| Edit a donation | own churches, until sent to the treasurer; goes back to `pre-approved` | any; review status kept | no |
 | Mark reviewed / unreviewed | no | yes | no |
-| Delete a donation | only while `pre-approved` | always | no |
-| Delete a receipt | unless a reviewed donation still points at it | always | no |
+| Send to the treasurer | own churches, in their own name | yes | no |
+| Lift the lock | no | yes | no |
+| Delete a donation | only while `pre-approved` and not sent to the treasurer | always | no |
+| Delete a receipt | unless a reviewed or sent donation still points at it | always | no |
 
 Rules also enforce, for any writer:
 
@@ -145,9 +182,9 @@ Rules also enforce, for any writer:
   manager swap the proof of a reviewed donation ([storage.rules](../storage.rules)).
 
 Covered by [tests/rules/firestore.test.ts](../tests/rules/firestore.test.ts) ("ICEFLU
-donations are church-scoped", 12 tests) and
+donations are church-scoped", 16 tests) and
 [tests/rules/storage.test.ts](../tests/rules/storage.test.ts) ("donation receipts are
-church-scoped", 6 tests).
+church-scoped", 7 tests).
 
 ### User interface
 
@@ -162,7 +199,8 @@ church-scoped", 6 tests).
   needed to replace it.
 - **List**: filters by church, year, reason and review status; totals overall and per reason
   for the filtered donations (earlier reasons only where donations have them); each donation
-  links its receipt and shows the transfers it refunds or its reference year.
+  links its receipt and shows the transfers it refunds or its reference year, and a badge once
+  sent to the treasurer. Checkboxes (with "select all") choose the donations to export.
 - Copy in pt/en/es/it ([copy.ts](../frontend/src/pages/donations/copy.ts)).
 - Access and the church list are shared with the works page through
   [useChurchRecordAccess](../frontend/src/providers/useChurchRecordAccess.ts).
@@ -170,8 +208,9 @@ church-scoped", 6 tests).
 ## Rolling it out
 
 1. `make firebase-rules` (Firestore and Storage rules), or `make deploy-backend` together with
-   the work-records functions. The transfer email (decision 10) needs `make deploy-functions`,
-   and a `leaderEmail` on each church that local stocks serve.
+   the work-records functions. The transfer email (decision 10) and the treasurer's email
+   (decision 12) need `make deploy-functions`, and a `leaderEmail` or `churchEmail` on each
+   church that local stocks serve.
 2. Deploy the frontend.
 3. Church managers are the same as for works: assign them in *Lavori → Gestori delle chiese*.
    Unlike works, donations need no stock setup.
@@ -198,8 +237,8 @@ church-scoped", 6 tests).
 - **EUR only**; no currency field, no exchange rate for donations sent in reais.
 - **Only donations *to* ICEFLU Brazil**, and only from churches: a donation made by the
   association itself, or received by a church, has nowhere to go.
-- **No notifications and no dedicated reviewer**: item 4 (verification by
-  `iceflu@santodaime.it`) is still open.
+- **No dedicated reviewer**: the treasurer is emailed (decision 12) but approves through an
+  admin account; item 4 (verification by `iceflu@santodaime.it`) is otherwise still open.
 - **Orphaned receipts are possible.** Deleting a file after a failed save or a replacement is
   best effort; a failure leaves an unreferenced file in Storage (harmless, readable only by the
   church's managers and admins).
