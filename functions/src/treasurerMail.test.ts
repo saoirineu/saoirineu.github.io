@@ -55,11 +55,11 @@ test('the request describes the donation in Italian, with a link to the portal',
     'la chiesa Stella Azzurra ha inviato questa donazione a ICEFLU Brasile e chiede la tua approvazione:',
     'Data: 17/dic/2026',
     'Importo: 350,00 €',
-    'Motivo: Donazione per i progetti ambientali e sociali in Amazzonia',
+    'Motivo: Donazioni per progetti ambientali e sociali in Amazzonia',
     'Anno dei lavori: 2026',
     'Destinatario: ICEFLU Brasil',
-    'Modalità: Bonifico bancario',
-    'Ricevuta bancaria: bonifico.pdf (consultabile nel portale)',
+    'Modalità: Bonifico',
+    'Contabile della banca: bonifico.pdf (consultabile nel portale)',
     'Inviata da: Maria Rossi <maria@example.com>'
   ]) {
     assert.ok(plain(mail.text).split('\n').includes(line), line);
@@ -74,7 +74,7 @@ test('a transport refund counts the transfers it settles; what is unknown is lef
     donation: { date: '2026-12-10', amount: 42.5, reason: 'transport', transportMovementIds: ['a', 'b'], method: 'in-person' }
   });
   assert.ok(mail.text.includes('Trasferimenti rimborsati: 2'));
-  assert.ok(mail.text.includes('Ricevuta firmata dal destinatario: — (consultabile nel portale)'));
+  assert.ok(mail.text.includes('Ricevuta del destinatario: — (consultabile nel portale)'));
   assert.ok(!mail.text.includes('Anno dei lavori'));
   assert.ok(!mail.text.includes('Inviata da'));
 });

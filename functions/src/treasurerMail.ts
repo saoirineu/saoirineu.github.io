@@ -39,22 +39,23 @@ export function planTreasurerRequest(before: Data, after: Data): { send: true; s
   return { send: true, sentBy };
 }
 
+// As the Donations page labels them in Italian (frontend/src/pages/donations/copy.ts).
 const REASONS: Record<string, string> = {
-  transport: 'Rimborso delle spese di trasporto e del sacramento',
-  amazon: 'Donazione per i progetti ambientali e sociali in Amazzonia',
-  feitio: 'Copertura del feitio',
+  transport: 'Rimborso spese di trasporto e sacramento',
+  amazon: 'Donazioni per progetti ambientali e sociali in Amazzonia',
+  feitio: 'Copertura spese Feitio',
   membership: 'Associativo',
   jurua: 'Juruá'
 };
 
 const METHODS: Record<string, string> = {
-  'bank-transfer': 'Bonifico bancario',
-  'in-person': 'Consegna a mano'
+  'bank-transfer': 'Bonifico',
+  'in-person': 'A mano'
 };
 
 const RECEIPTS: Record<string, string> = {
-  'bank-transfer': 'Ricevuta bancaria',
-  'in-person': 'Ricevuta firmata dal destinatario'
+  'bank-transfer': 'Contabile della banca',
+  'in-person': 'Ricevuta del destinatario'
 };
 
 function formatEuro(amount: number) {

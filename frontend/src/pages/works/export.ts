@@ -1,6 +1,8 @@
+import { formatIsoDatesInText } from '../../lib/dateFormat';
+import type { SiteLocale } from '../../lib/siteLocale';
 import type { Work } from '../../lib/works';
 import type { XlsxCell } from '../../lib/xlsx';
-import type { WorksCopy } from './copy';
+import { numberLocaleBySite, type WorksCopy } from './copy';
 import { todayDateValue, workQuota, workTypeDisplay } from './form';
 
 /** The quantity as Excel would show it: two decimals, with the unit. */
@@ -15,9 +17,11 @@ export function dayOf(timestamp: Work['finalizedAt']): XlsxCell {
 
 /**
  * The selected records as spreadsheet rows ("Esporta in Excel", requester's note of
- * 2026-12-17), headed in the page's language. Amounts are numbers, so they add up in Excel.
+ * 2026-12-17), headed in the page's language. Amounts are numbers, so they add up in Excel;
+ * the dates inside a batch's label are written as the page shows them.
  */
-export function workExportRows(works: readonly Work[], copy: WorksCopy, numberLocale: string): XlsxCell[][] {
+export function workExportRows(works: readonly Work[], copy: WorksCopy, locale: SiteLocale): XlsxCell[][] {
+  const numberLocale = numberLocaleBySite[locale];
   const header = [
     copy.date,
     copy.church,
@@ -41,7 +45,7 @@ export function workExportRows(works: readonly Work[], copy: WorksCopy, numberLo
     const quota = workQuota(work);
     const daime = work.externalSacrament
       ? copy.externalSacrament
-      : work.sacraments.map(entry => [quantityText(entry.quantity, entry.unit, numberLocale), entry.itemLabel].filter(Boolean).join(' · ')).join(' + ');
+      : work.sacraments.map(entry => [quantityText(entry.quantity, entry.unit, numberLocale), formatIsoDatesInText(entry.itemLabel, locale)].filter(Boolean).join(' · ')).join(' + ');
     return [
       { date: work.date },
       work.churchName || work.churchId,

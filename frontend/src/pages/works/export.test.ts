@@ -34,7 +34,7 @@ function makeWork(overrides: Partial<Work> = {}): Work {
 
 describe('works export', () => {
   it('heads the columns in the page\'s language', () => {
-    const [header] = workExportRows([], copy, 'it-IT');
+    const [header] = workExportRows([], copy, 'it');
     expect(header.slice(0, 3)).toEqual([copy.date, copy.church, copy.workType]);
     expect(header).toContain(copy.freePlaces);
     expect(header[header.length - 1]).toBe(copy.finalized);
@@ -44,7 +44,7 @@ describe('works export', () => {
     const [, row] = workExportRows([makeWork({
       reviewStatus: 'reviewed',
       finalizedAt: Timestamp.fromDate(new Date(2026, 11, 17, 10, 30))
-    })], copy, 'it-IT');
+    })], copy, 'it');
     expect(row).toEqual([
       { date: '2026-12-13' },
       'Stella Azzurra',
@@ -68,10 +68,18 @@ describe('works export', () => {
   });
 
   it('leaves contributions and quota empty for Daime from another source', () => {
-    const [, row] = workExportRows([makeWork({ externalSacrament: true, sacraments: [], contributions: { collected: 0 } })], copy, 'it-IT');
+    const [, row] = workExportRows([makeWork({ externalSacrament: true, sacraments: [], contributions: { collected: 0 } })], copy, 'it');
     expect(row[9]).toBeNull();
     expect(row[10]).toBe(copy.externalSacrament);
     expect(row.slice(11, 15)).toEqual([null, null, null, null]);
     expect(row[16]).toBeNull();
+  });
+
+  it('writes the dates in a batch label as the page shows them', () => {
+    const work = makeWork({
+      sacraments: [{ stockId: 'stock-1', itemId: 'item-1', itemLabel: 'Scorta · 1° grau · 2026-06-01', quantity: 2, unit: 'L' }]
+    });
+    expect(workExportRows([work], copy, 'it')[1][10]).toBe('2,00 L · Scorta · 1° grau · 01/giu/2026');
+    expect(workExportRows([work], worksCopyByLocale.en, 'en')[1][10]).toBe('2.00 L · Scorta · 1° grau · Jun/01/2026');
   });
 });

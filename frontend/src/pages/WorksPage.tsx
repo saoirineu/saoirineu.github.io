@@ -311,7 +311,7 @@ export default function WorksPage() {
               onExport={selected => downloadXlsx(
                 `${copy.exportFileName}-${todayDateValue()}`,
                 copy.records,
-                workExportRows(selected, copy, numberLocale)
+                workExportRows(selected, copy, locale)
               )}
             />
           )}
