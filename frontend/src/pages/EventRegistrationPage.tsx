@@ -687,7 +687,7 @@ export default function EventRegistrationPage() {
             <dl className="mt-4 grid gap-3 text-sm">
               {[
                 [copy.nights, String(contribution!.nights)],
-                [copy.lodging, formatCurrency(contribution!.lodging)],
+                [contribution!.meals !== undefined ? copy.lodgingOnly : copy.lodging, formatCurrency(contribution!.lodging)],
                 ...(contribution!.meals !== undefined ? [[copy.meals, formatCurrency(contribution!.meals)]] : []),
                 [copy.spiritualWorks, formatCurrency(contribution!.spiritualWorks)],
                 [copy.extras, formatCurrency(contribution!.extras)]

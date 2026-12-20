@@ -1,5 +1,6 @@
 import { httpsCallable } from 'firebase/functions';
 
+import type { EventMembership } from './events';
 import { functions } from './firebase';
 
 // Payment-review client + types. Mirrors leaderReview.ts but for the administration
@@ -14,9 +15,15 @@ export type PaymentView = {
   country: string;
   church: string;
   attendanceMode: 'lodging' | 'meals' | 'spiritual' | null;
+  /** The room type, in 'rooms' capacity mode. */
+  capacityBucket?: string | null;
+  /** The answer to the membership question, with contributions by membership. */
+  membership?: EventMembership | null;
   contribution: {
     nights: number;
     lodging: number;
+    /** Only with room types, where meals are charged apart. */
+    meals?: number;
     spiritualWorks: number;
     extras: number;
     total: number;

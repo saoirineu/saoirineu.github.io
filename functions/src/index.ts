@@ -15,6 +15,7 @@ import { computeCapacityRows, eventCapacityBuckets } from './eventCapacity';
 import { workExitChanges, workExitTransactions } from './workSacrament';
 import { buildTransferConfirmationMail, planTransferConfirmation, transferRecipient } from './transferMail';
 import { buildTreasurerRequestMail, planTreasurerRequest, TREASURER_EMAIL } from './treasurerMail';
+import { eventName, eventTitles, namedEvent, registrationMembership, registrationRoom, selectedWorkLabels, subjectWithEvent } from './registrationView';
 import { describeSendError, type MailGuard } from './mailQueue';
 import { createMailQueue, type PortalMail, type QueueOutcome } from './mailQueueRuntime';
 import { assertMailjetSuccess, buildMailjetPayload } from './mailjet';
@@ -99,50 +100,51 @@ function normalizeLeaderEmailLocale(value: unknown): LeaderEmailLocale {
   return value === 'pt' || value === 'en' || value === 'es' || value === 'it' ? value : 'it';
 }
 
+// The event is named from its title (it used to say "Encontro Europeu" for every event).
 const leaderEmailByLocale: Record<
   LeaderEmailLocale,
-  (args: { leaderName: string; reviewUrl: string }) => string
+  (args: { leaderName: string; reviewUrl: string; event: string }) => string
 > = {
-  it: ({ leaderName, reviewUrl }) =>
+  it: ({ leaderName, reviewUrl, event }) =>
     [
       `Caro ${leaderName},`,
       ``,
-      `hai ricevuto questa email perché qualcuno che fa riferimento alla vostra chiesa si vuole iscrivere all'Encontro Europeu, e tu devi approvare o meno tale iscrizione a questo link:`,
+      `hai ricevuto questa email perché qualcuno che fa riferimento alla vostra chiesa si vuole iscrivere all'evento${namedEvent(event)}, e tu devi approvare o meno tale iscrizione a questo link:`,
       reviewUrl,
       ``,
       `Grazie`,
     ].join('\n'),
-  pt: ({ leaderName, reviewUrl }) =>
+  pt: ({ leaderName, reviewUrl, event }) =>
     [
       `Caro(a) ${leaderName},`,
       ``,
-      `você recebeu este e-mail porque alguém que faz referência à sua igreja deseja se inscrever no Encontro Europeu, e cabe a você aprovar ou não essa inscrição neste link:`,
+      `você recebeu este e-mail porque alguém que faz referência à sua igreja deseja se inscrever no evento${namedEvent(event)}, e cabe a você aprovar ou não essa inscrição neste link:`,
       reviewUrl,
       ``,
       `Obrigado`,
     ].join('\n'),
-  en: ({ leaderName, reviewUrl }) =>
+  en: ({ leaderName, reviewUrl, event }) =>
     [
       `Dear ${leaderName},`,
       ``,
-      `you received this email because someone who refers to your church wishes to register for the Encontro Europeu, and it is up to you to approve or not this registration at this link:`,
+      `you received this email because someone who refers to your church wishes to register for the event${namedEvent(event)}, and it is up to you to approve or not this registration at this link:`,
       reviewUrl,
       ``,
       `Thank you`,
     ].join('\n'),
-  es: ({ leaderName, reviewUrl }) =>
+  es: ({ leaderName, reviewUrl, event }) =>
     [
       `Estimado(a) ${leaderName},`,
       ``,
-      `has recibido este correo porque alguien que hace referencia a tu iglesia desea inscribirse en el Encontro Europeu, y te corresponde aprobar o no dicha inscripción en este enlace:`,
+      `has recibido este correo porque alguien que hace referencia a tu iglesia desea inscribirse en el evento${namedEvent(event)}, y te corresponde aprobar o no dicha inscripción en este enlace:`,
       reviewUrl,
       ``,
       `Gracias`,
     ].join('\n'),
 };
 
-function buildLeaderEmailBody(args: { leaderName: string; reviewUrl: string; locale: LeaderEmailLocale }) {
-  return leaderEmailByLocale[args.locale]({ leaderName: args.leaderName, reviewUrl: args.reviewUrl });
+function buildLeaderEmailBody(args: { leaderName: string; reviewUrl: string; locale: LeaderEmailLocale; event: string }) {
+  return leaderEmailByLocale[args.locale]({ leaderName: args.leaderName, reviewUrl: args.reviewUrl, event: args.event });
 }
 
 // Applicant-facing email when the reference church makes its initial decision.
@@ -156,48 +158,49 @@ function leaderDecisionToApplicantOutcome(decision: string): ApplicantOutcome | 
   return null;
 }
 
+// Subjects take the event's name at sending (subjectWithEvent).
 const applicantOutcomeEmail: Record<LeaderEmailLocale, Record<ApplicantOutcome, { subject: string; body: string }>> = {
   it: {
-    approved: { subject: 'Iscrizione approvata — Encontro Europeu', body: 'La tua iscrizione è stata approvata.' },
+    approved: { subject: 'Iscrizione approvata', body: 'La tua iscrizione è stata approvata.' },
     interview: {
-      subject: 'Iscrizione in sospeso — Encontro Europeu',
+      subject: 'Iscrizione in sospeso',
       body: 'La tua iscrizione è in sospeso perché prima devi fare il colloquio conoscitivo preliminare. Entra in contatto col centro di riferimento per fare il colloquio.',
     },
     rejected: {
-      subject: 'Iscrizione rifiutata — Encontro Europeu',
+      subject: 'Iscrizione rifiutata',
       body: 'La tua iscrizione è stata rifiutata; per maggiori chiarimenti cerca il tuo centro di riferimento.',
     },
   },
   pt: {
-    approved: { subject: 'Inscrição aprovada — Encontro Europeu', body: 'A sua inscrição foi aprovada.' },
+    approved: { subject: 'Inscrição aprovada', body: 'A sua inscrição foi aprovada.' },
     interview: {
-      subject: 'Inscrição em suspenso — Encontro Europeu',
+      subject: 'Inscrição em suspenso',
       body: 'A sua inscrição está em suspenso porque primeiro você precisa fazer a entrevista de conhecimento preliminar. Entre em contato com o centro de referência para fazer a entrevista.',
     },
     rejected: {
-      subject: 'Inscrição rejeitada — Encontro Europeu',
+      subject: 'Inscrição rejeitada',
       body: 'A sua inscrição foi rejeitada; para mais esclarecimentos procure o seu centro de referência.',
     },
   },
   en: {
-    approved: { subject: 'Registration approved — Encontro Europeu', body: 'Your registration has been approved.' },
+    approved: { subject: 'Registration approved', body: 'Your registration has been approved.' },
     interview: {
-      subject: 'Registration on hold — Encontro Europeu',
+      subject: 'Registration on hold',
       body: 'Your registration is on hold because you first need to have the preliminary introductory interview. Get in touch with your reference center to arrange the interview.',
     },
     rejected: {
-      subject: 'Registration rejected — Encontro Europeu',
+      subject: 'Registration rejected',
       body: 'Your registration has been rejected; for further clarification please contact your reference center.',
     },
   },
   es: {
-    approved: { subject: 'Inscripción aprobada — Encontro Europeu', body: 'Tu inscripción ha sido aprobada.' },
+    approved: { subject: 'Inscripción aprobada', body: 'Tu inscripción ha sido aprobada.' },
     interview: {
-      subject: 'Inscripción en suspenso — Encontro Europeu',
+      subject: 'Inscripción en suspenso',
       body: 'Tu inscripción está en suspenso porque primero debes hacer la entrevista de conocimiento preliminar. Ponte en contacto con tu centro de referencia para hacer la entrevista.',
     },
     rejected: {
-      subject: 'Inscripción rechazada — Encontro Europeu',
+      subject: 'Inscripción rechazada',
       body: 'Tu inscripción ha sido rechazada; para más aclaraciones busca tu centro de referencia.',
     },
   },
@@ -218,22 +221,22 @@ function buildPaymentAdminEmail(args: { name: string; reviewUrl: string }) {
 }
 
 // Final confirmation to the applicant once BOTH the reference church and the
-// administration have approved.
+// administration have approved. The subject takes the event's name at sending.
 const finalApprovalEmail: Record<LeaderEmailLocale, { subject: string; body: string }> = {
   it: {
-    subject: 'Iscrizione confermata — Encontro Europeu',
+    subject: 'Iscrizione confermata',
     body: 'La tua iscrizione è stata approvata sia dal dirigente sia dall\'amministrazione ed è ora confermata. Puoi vederne lo stato nel portale.',
   },
   pt: {
-    subject: 'Inscrição confirmada — Encontro Europeu',
+    subject: 'Inscrição confirmada',
     body: 'A sua inscrição foi aprovada tanto pelo dirigente quanto pela administração e está agora confirmada. Você pode ver o status no portal.',
   },
   en: {
-    subject: 'Registration confirmed — Encontro Europeu',
+    subject: 'Registration confirmed',
     body: 'Your registration has been approved by both the reference church and the administration and is now confirmed. You can see its status in the portal.',
   },
   es: {
-    subject: 'Inscripción confirmada — Encontro Europeu',
+    subject: 'Inscripción confirmada',
     body: 'Tu inscripción ha sido aprobada tanto por el dirigente como por la administración y ahora está confirmada. Puedes ver el estado en el portal.',
   },
 };
@@ -637,9 +640,10 @@ export const onRegistrationBothApproved = onDocumentWritten(
 
     const locale = normalizeLeaderEmailLocale(after.locale);
     const message = finalApprovalEmail[locale];
+    const name = eventName(await registrationEvent(event.data!.after.ref), locale);
     try {
       await deliverOrQueue(
-        { to: email, subject: message.subject, text: message.body },
+        { to: email, subject: subjectWithEvent(message.subject, name), text: message.body },
         {
           kind: 'registration-approved',
           id: `registration-approved-${event.id}`,
@@ -982,12 +986,13 @@ export const onEventRegistration = onDocumentCreated(
     const token = signLeaderToken(id, leaderEmail, leaderTokenSecret.value(), eventId);
     const reviewUrl = buildLeaderReviewUrl(id, token, eventId);
     const locale = normalizeLeaderEmailLocale(data.locale);
+    const eventSnapshot = await getFirestore().doc(`events/${eventId}`).get();
 
     await deliverOrQueue(
       {
         to: leaderEmail,
         subject: `Registration approval request — ${name}`,
-        text: buildLeaderEmailBody({ leaderName: leaderName || 'leader', reviewUrl, locale }),
+        text: buildLeaderEmailBody({ leaderName: leaderName || 'leader', reviewUrl, locale, event: eventName(eventSnapshot.data(), locale) }),
       },
       {
         kind: 'leader-review',
@@ -1016,8 +1021,26 @@ function sanitizeInterview(value: unknown) {
   };
 }
 
-function sanitizeRegistrationForLeader(id: string, data: FirebaseFirestore.DocumentData) {
+/** The contribution as the review pages show it; `meals` only where the registration has it (room types). */
+function reviewContribution(data: FirebaseFirestore.DocumentData) {
   const contribution = data.contribution ?? {};
+  return {
+    nights: contribution.nights ?? 0,
+    lodging: contribution.lodging ?? 0,
+    ...(typeof contribution.meals === 'number' ? { meals: contribution.meals } : {}),
+    spiritualWorks: contribution.spiritualWorks ?? 0,
+    extras: contribution.extras ?? 0,
+    total: contribution.total ?? 0
+  };
+}
+
+/** The event a registration belongs to, for its works' names. */
+async function registrationEvent(ref: FirebaseFirestore.DocumentReference) {
+  const eventRef = ref.parent.parent;
+  return eventRef ? (await eventRef.get()).data() : undefined;
+}
+
+function sanitizeRegistrationForLeader(id: string, data: FirebaseFirestore.DocumentData, event: FirebaseFirestore.DocumentData | undefined) {
   const comments = Array.isArray(data.leaderComments) ? (data.leaderComments as LeaderComment[]) : [];
 
   return {
@@ -1034,13 +1057,11 @@ function sanitizeRegistrationForLeader(id: string, data: FirebaseFirestore.Docum
     checkIn: data.checkIn ?? null,
     checkOut: data.checkOut ?? null,
     selectedWorks: Array.isArray(data.selectedWorks) ? data.selectedWorks : [],
-    contribution: {
-      nights: contribution.nights ?? 0,
-      lodging: contribution.lodging ?? 0,
-      spiritualWorks: contribution.spiritualWorks ?? 0,
-      extras: contribution.extras ?? 0,
-      total: contribution.total ?? 0
-    },
+    selectedWorkLabels: selectedWorkLabels(event, data),
+    eventTitle: eventTitles(event),
+    capacityBucket: registrationRoom(data),
+    membership: registrationMembership(data.membership),
+    contribution: reviewContribution(data),
     leaderApproval: (data.leaderApproval ?? null) as LeaderDecision | null,
     leaderApprovalRespondedAt: data.leaderApprovalRespondedAt instanceof Timestamp
       ? data.leaderApprovalRespondedAt.toMillis()
@@ -1096,7 +1117,7 @@ export const leaderView = onCall(
   async request => {
     const { id, token, eventId } = (request.data ?? {}) as { id?: unknown; token?: unknown; eventId?: unknown };
     const { ref, data } = await loadRegistrationForLeader({ id, token, eventId });
-    return sanitizeRegistrationForLeader(ref.id, data);
+    return sanitizeRegistrationForLeader(ref.id, data, await registrationEvent(ref));
   }
 );
 
@@ -1146,7 +1167,6 @@ async function resolvePaymentProofUrl(path: unknown): Promise<string | null> {
 }
 
 async function sanitizeRegistrationForPayment(id: string, data: FirebaseFirestore.DocumentData) {
-  const contribution = data.contribution ?? {};
   return {
     id,
     firstName: data.firstName ?? '',
@@ -1154,13 +1174,9 @@ async function sanitizeRegistrationForPayment(id: string, data: FirebaseFirestor
     country: data.country ?? '',
     church: data.church ?? '',
     attendanceMode: data.attendanceMode ?? null,
-    contribution: {
-      nights: contribution.nights ?? 0,
-      lodging: contribution.lodging ?? 0,
-      spiritualWorks: contribution.spiritualWorks ?? 0,
-      extras: contribution.extras ?? 0,
-      total: contribution.total ?? 0
-    },
+    capacityBucket: registrationRoom(data),
+    membership: registrationMembership(data.membership),
+    contribution: reviewContribution(data),
     paymentProofName: data.paymentProofName ?? null,
     paymentProofUrl: await resolvePaymentProofUrl(data.paymentProofPath),
     leaderApproval: (data.leaderApproval ?? null) as LeaderDecision | null,
@@ -1301,9 +1317,10 @@ export const leaderRespond = onCall(
       if (outcome && applicantEmail) {
         const locale = normalizeLeaderEmailLocale(data.locale);
         const message = applicantOutcomeEmail[locale][outcome];
+        const subject = subjectWithEvent(message.subject, eventName(await registrationEvent(ref), locale));
         try {
           await deliverOrQueue(
-            { to: applicantEmail, subject: message.subject, text: message.body },
+            { to: applicantEmail, subject, text: message.body },
             {
               kind: 'applicant-outcome',
               guard: { type: 'docField', path: ref.path, field: 'leaderApproval', oneOf: [plan.leaderApproval] },
@@ -1339,7 +1356,7 @@ export const leaderRespond = onCall(
     }
 
     const refreshed = await ref.get();
-    return sanitizeRegistrationForLeader(ref.id, refreshed.data() ?? {});
+    return sanitizeRegistrationForLeader(ref.id, refreshed.data() ?? {}, await registrationEvent(ref));
   }
 );
 

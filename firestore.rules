@@ -64,8 +64,13 @@ service cloud.firestore {
       return data.get('workId', null) != null;
     }
 
+    // As isAdmin() || hasStoredRole('eventadmin'), with one read of the user's document.
     function isEventAdmin() {
-      return isAdmin() || hasStoredRole('eventadmin');
+      return isSignedIn() && (
+        request.auth.token.get('admin', false) == true
+        || request.auth.token.get('role', '') in ['admin', 'superadmin']
+        || hasStoredRoleIn(['admin', 'superadmin', 'eventadmin'])
+      );
     }
 
     function isOwnMemberRecord() {
@@ -130,11 +135,12 @@ service cloud.firestore {
       return request.resource.data.status in ['pending', 'approved', 'under-review', 'payment-overdue', 'rejected', 'archived'];
     }
 
+    // `field in data` rather than data.keys().hasAny([field]), and request.resource.data bound
+    // once: the same test in fewer expressions (see hasValidEventRegistrationPayload).
     function hasValidOptionalString(field, maxSize) {
-      return !request.resource.data.keys().hasAny([field])
-        || (request.resource.data[field] is string
-          && request.resource.data[field].size() > 0
-          && request.resource.data[field].size() <= maxSize);
+      let data = request.resource.data;
+      return !(field in data)
+        || (data[field] is string && data[field].size() > 0 && data[field].size() <= maxSize);
     }
 
     // Church managers act for the church an admin linked to their account
@@ -452,15 +458,16 @@ service cloud.firestore {
 
     // `meals` (since 2026-12-14): meals charged per night with a room type that does not include them.
     function hasValidContribution() {
-      return request.resource.data.contribution is map
-        && request.resource.data.contribution.keys().hasAll([
+      let c = request.resource.data.contribution;
+      return c is map
+        && c.keys().hasAll([
           'nights',
           'lodging',
           'spiritualWorks',
           'extras',
           'total'
         ])
-        && request.resource.data.contribution.keys().hasOnly([
+        && c.keys().hasOnly([
           'nights',
           'lodging',
           'meals',
@@ -468,18 +475,18 @@ service cloud.firestore {
           'extras',
           'total'
         ])
-        && (!('meals' in request.resource.data.contribution)
-          || (request.resource.data.contribution.meals is number && request.resource.data.contribution.meals >= 0))
-        && request.resource.data.contribution.nights is number
-        && request.resource.data.contribution.nights >= 0
-        && request.resource.data.contribution.lodging is number
-        && request.resource.data.contribution.lodging >= 0
-        && request.resource.data.contribution.spiritualWorks is number
-        && request.resource.data.contribution.spiritualWorks >= 0
-        && request.resource.data.contribution.extras is number
-        && request.resource.data.contribution.extras >= 0
-        && request.resource.data.contribution.total is number
-        && request.resource.data.contribution.total >= 0;
+        && (!('meals' in c)
+          || (c.meals is number && c.meals >= 0))
+        && c.nights is number
+        && c.nights >= 0
+        && c.lodging is number
+        && c.lodging >= 0
+        && c.spiritualWorks is number
+        && c.spiritualWorks >= 0
+        && c.extras is number
+        && c.extras >= 0
+        && c.total is number
+        && c.total >= 0;
     }
 
     // events/{eventId}/registrations validation: type/size checks mirrored on create + owner-update.
@@ -574,38 +581,39 @@ service cloud.firestore {
     }
 
     function hasValidEventRegistrationPayload(eventId) {
-      return request.resource.data.keys().hasAll(eventRegistrationRequiredFields())
-        && request.resource.data.locale in ['pt', 'en', 'es', 'it']
-        && request.resource.data.firstName is string
-        && request.resource.data.firstName.size() > 0
-        && request.resource.data.firstName.size() <= 120
-        && request.resource.data.lastName is string
-        && request.resource.data.lastName.size() > 0
-        && request.resource.data.lastName.size() <= 120
-        && request.resource.data.userId == request.auth.uid
-        && request.resource.data.eventId == eventId
-        && request.resource.data.country is string
-        && request.resource.data.country.size() > 0
-        && request.resource.data.country.size() <= 120
-        && request.resource.data.church is string
-        && request.resource.data.church.size() > 0
-        && request.resource.data.church.size() <= 240
-        && request.resource.data.centerLeader is string
-        && request.resource.data.centerLeader.size() > 0
-        && request.resource.data.centerLeader.size() <= 240
+      let data = request.resource.data;
+      return data.keys().hasAll(eventRegistrationRequiredFields())
+        && data.locale in ['pt', 'en', 'es', 'it']
+        && data.firstName is string
+        && data.firstName.size() > 0
+        && data.firstName.size() <= 120
+        && data.lastName is string
+        && data.lastName.size() > 0
+        && data.lastName.size() <= 120
+        && data.userId == request.auth.uid
+        && data.eventId == eventId
+        && data.country is string
+        && data.country.size() > 0
+        && data.country.size() <= 120
+        && data.church is string
+        && data.church.size() > 0
+        && data.church.size() <= 240
+        && data.centerLeader is string
+        && data.centerLeader.size() > 0
+        && data.centerLeader.size() <= 240
         && hasValidOptionalString('centerLeaderEmail', 240)
-        && request.resource.data.isInitiated is bool
-        && request.resource.data.isIcefluMember is bool
-        && request.resource.data.isNovice is bool
-        && request.resource.data.attendanceMode in ['lodging', 'meals', 'spiritual']
+        && data.isInitiated is bool
+        && data.isIcefluMember is bool
+        && data.isNovice is bool
+        && data.attendanceMode in ['lodging', 'meals', 'spiritual']
         && hasValidOptionalString('checkIn', 10)
         && hasValidOptionalString('checkOut', 10)
-        && request.resource.data.selectedWorks is list
-        && request.resource.data.selectedWorks.size() <= 20
-        && request.resource.data.needsExtraLinen is bool
+        && data.selectedWorks is list
+        && data.selectedWorks.size() <= 20
+        && data.needsExtraLinen is bool
         && hasValidOptionalString('capacityBucket', 120)
-        && (!('membership' in request.resource.data)
-          || request.resource.data.membership in ['iceflu-italia', 'iceflu-foreign', 'none'])
+        && (!('membership' in data)
+          || data.membership in ['iceflu-italia', 'iceflu-foreign', 'none'])
         && hasValidOptionalString('identityDocumentName', 240)
         && hasValidOptionalString('identityDocumentPath', 1024)
         && hasValidOptionalString('paymentProofName', 240)
@@ -628,14 +636,16 @@ service cloud.firestore {
     }
 
     function hasValidEventRegistrationOwnerUpdate() {
-      return resource.data.userId == request.auth.uid
-        && resource.data.status == 'pending'
-        && request.resource.data.userId == resource.data.userId
-        && request.resource.data.eventId == resource.data.eventId
-        && request.resource.data.status == resource.data.status
-        && request.resource.data.submittedAt == resource.data.submittedAt
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(eventRegistrationOwnerEditableFields())
-        && hasValidEventRegistrationPayload(resource.data.eventId);
+      let before = resource.data;
+      let after = request.resource.data;
+      return before.userId == request.auth.uid
+        && before.status == 'pending'
+        && after.userId == before.userId
+        && after.eventId == before.eventId
+        && after.status == before.status
+        && after.submittedAt == before.submittedAt
+        && after.diff(before).affectedKeys().hasOnly(eventRegistrationOwnerEditableFields())
+        && hasValidEventRegistrationPayload(before.eventId);
     }
 
     // Member profiles: tax code, birth data, address, contacts, identity-document
@@ -815,8 +825,10 @@ service cloud.firestore {
         allow read: if isEventAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
         allow create: if isSignedIn()
           && hasValidEventRegistrationCreatePayload(eventId);
-        allow update: if (isEventAdmin() && hasValidRegistrationStatus())
-          || (isSignedIn() && hasValidEventRegistrationOwnerUpdate());
+        // The owner's edit is checked first: a full registration's validation comes close to
+        // the 1000 expressions a request may evaluate, with no room left for the role check.
+        allow update: if (isSignedIn() && hasValidEventRegistrationOwnerUpdate())
+          || (isEventAdmin() && hasValidRegistrationStatus());
         allow delete: if isEventAdmin()
           || (isSignedIn() && resource.data.userId == request.auth.uid && resource.data.status == 'pending');
       }

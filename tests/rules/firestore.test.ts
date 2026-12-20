@@ -497,6 +497,48 @@ describe('guard — event registrations stay owner-scoped', () => {
     await assertSucceeds(updateDoc(ref, { capacityBucket: deleteField() }));
     await assertFails(updateDoc(ref, { membership: 'member' }));
   });
+
+  // A registration with every optional field filled is the costliest to validate. The owner's
+  // update re-checks the whole payload, and failed with "maximum of 1000 expressions" (every
+  // edit refused) until the rules bound request.resource.data once, read the user's roles once
+  // in isEventAdmin() and checked the owner before the role (2026-12-20).
+  const fullRegistration = (overrides: Record<string, unknown> = {}) => registrationFixture({
+    checkIn: '2027-02-12',
+    checkOut: '2027-02-14',
+    selectedWorks: ['w-cura', 'w-off'],
+    capacityBucket: 'Dormitorio',
+    membership: 'iceflu-foreign',
+    identityDocumentName: 'passaporto.pdf',
+    identityDocumentPath: `events/${EVENT_ID}/registrations/reg-full/identityDocument-passaporto.pdf`,
+    paymentProofName: 'bonifico.pdf',
+    paymentProofPath: `events/${EVENT_ID}/registrations/reg-full/paymentProof-bonifico.pdf`,
+    consentDocumentName: 'consenso.pdf',
+    consentDocumentPath: `events/${EVENT_ID}/registrations/reg-full/consentDocument-consenso.pdf`,
+    phone: '+39 333 1234567',
+    phoneCountryCode: '+39',
+    email: 'alice@example.com',
+    contribution: { nights: 2, lodging: 30, meals: 40, spiritualWorks: 100, extras: 10, total: 180 },
+    ...overrides
+  });
+
+  it('[guard] a fully filled registration stays within the rules budget, filed and corrected by its owner', async () => {
+    const ref = doc(as(ALICE), 'events', EVENT_ID, 'registrations', 'reg-full');
+    await assertSucceeds(setDoc(ref, { ...fullRegistration(), submittedAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(ref, {
+      capacityBucket: 'Doppia',
+      needsExtraLinen: false,
+      membership: 'iceflu-italia',
+      contribution: { nights: 2, lodging: 80, meals: 0, spiritualWorks: 80, extras: 0, total: 160 }
+    }));
+  });
+
+  it('[guard] an eventadmin can still change the status of a fully filled registration', async () => {
+    await testEnv.withSecurityRulesDisabled(async context => {
+      await setDoc(doc(context.firestore(), 'events', EVENT_ID, 'registrations', 'reg-full'), { ...fullRegistration(), submittedAt: new Date() });
+    });
+    await assertSucceeds(updateDoc(doc(as(EVENTADMIN), 'events', EVENT_ID, 'registrations', 'reg-full'), { status: 'under-review' }));
+    await assertFails(updateDoc(doc(as(BOB), 'events', EVENT_ID, 'registrations', 'reg-full'), { status: 'under-review' }));
+  });
 });
 
 describe('guard — consents and settings', () => {

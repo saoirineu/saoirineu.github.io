@@ -55,6 +55,8 @@ export type RegistrationCopy = {
   contributionTitle: string;
   nights: string;
   lodging: string;
+  /** The lodging line when meals have their own (room types). */
+  lodgingOnly: string;
   spiritualWorks: string;
   extras: string;
   total: string;
@@ -187,6 +189,7 @@ export const registrationCopyByLocale: Record<EventLocale, RegistrationCopy> = {
     contributionTitle: 'Resumo da contribuição',
     nights: 'Noites',
     lodging: 'Hospedagem / alimentação',
+    lodgingOnly: 'Hospedagem',
     spiritualWorks: 'Trabalhos espirituais',
     extras: 'Extras',
     membershipTitle: 'Vínculo com a ICEFLU',
@@ -331,6 +334,7 @@ export const registrationCopyByLocale: Record<EventLocale, RegistrationCopy> = {
     contributionTitle: 'Contribution summary',
     nights: 'Nights',
     lodging: 'Lodging / meals',
+    lodgingOnly: 'Lodging',
     spiritualWorks: 'Spiritual works',
     extras: 'Extras',
     membershipTitle: 'ICEFLU membership',
@@ -475,6 +479,7 @@ export const registrationCopyByLocale: Record<EventLocale, RegistrationCopy> = {
     contributionTitle: 'Resumen de la contribución',
     nights: 'Noches',
     lodging: 'Alojamiento / comidas',
+    lodgingOnly: 'Alojamiento',
     spiritualWorks: 'Trabajos espirituales',
     extras: 'Extras',
     membershipTitle: 'Vínculo con ICEFLU',
@@ -619,6 +624,7 @@ export const registrationCopyByLocale: Record<EventLocale, RegistrationCopy> = {
     contributionTitle: 'Riepilogo del contributo',
     nights: 'Notti',
     lodging: 'Alloggio / vitto',
+    lodgingOnly: 'Alloggio',
     spiritualWorks: 'Lavori spirituali',
     extras: 'Extra',
     membershipTitle: 'Appartenenza a ICEFLU',

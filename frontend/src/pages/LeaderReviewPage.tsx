@@ -11,6 +11,7 @@ import {
 import { formatDateTime, formatIsoDate } from '../lib/dateFormat';
 import { siteLocaleOptions, type SiteLocale } from '../lib/siteLocale';
 import { useSiteLocale } from '../providers/useSiteLocale';
+import { registrationReviewLabelsByLocale } from './events/reviewLabels';
 
 type LeaderCopy = {
   leaderReview: string;
@@ -79,7 +80,7 @@ const copyByLocale: Record<SiteLocale, LeaderCopy> = {
     modeMeals: 'Somente alimentação', modeSpiritual: 'Somente trabalhos', initiated: 'Fardado',
     icefluMember: 'Membro ICEFLU', firstTime: 'Primeira vez', returning: 'Retornando',
     instructions:
-      'A pessoa indicada acima pediu para participar do Encontro Europeu e declarou fazer referência à sua igreja/centro.\n' +
+      'A pessoa indicada acima pediu para participar do evento{event} e declarou fazer referência à sua igreja/centro.\n' +
       'Se você conhece esta pessoa e assume a responsabilidade de fazê-la participar do evento, pode clicar em "Aprovar".\n' +
       'Se acha mais oportuno não a fazer participar, pode clicar em "Rejeitar".\n' +
       'Se for a primeira vez que ela participa de um trabalho espiritual ou você não a conhece, pode indicar-lhe que faça uma entrevista de conhecimento com alguém de referência da sua igreja para depois decidir se a faz participar ou não. Nesse caso, clique em "Necessária entrevista de conhecimento" e indique nos comentários como fazer essa entrevista.',
@@ -107,7 +108,7 @@ const copyByLocale: Record<SiteLocale, LeaderCopy> = {
     modeSpiritual: 'Spiritual works only', initiated: 'Initiated', icefluMember: 'ICEFLU member', firstTime: 'First time',
     returning: 'Returning',
     instructions:
-      'The person indicated above has asked to take part in the Encontro Europeu and has declared that they refer to your church/center.\n' +
+      'The person indicated above has asked to take part in the event{event} and has declared that they refer to your church/center.\n' +
       'If you know this person and take responsibility for having them attend the event, you can click "Approve".\n' +
       'If you think it is more appropriate not to have them attend, you can click "Reject".\n' +
       'If it is their first time taking part in a spiritual work, or you do not know them, you can ask them to have an introductory interview with a reference person from your church before deciding whether to have them attend. In that case, click "Introductory interview required" and indicate in the comments how to arrange this interview.',
@@ -134,7 +135,7 @@ const copyByLocale: Record<SiteLocale, LeaderCopy> = {
     modeSpiritual: 'Solo trabajos', initiated: 'Fardado', icefluMember: 'Miembro ICEFLU', firstTime: 'Primera vez',
     returning: 'Recurrente',
     instructions:
-      'La persona indicada arriba ha pedido participar en el Encontro Europeu y ha declarado que hace referencia a tu iglesia/centro.\n' +
+      'La persona indicada arriba ha pedido participar en el evento{event} y ha declarado que hace referencia a tu iglesia/centro.\n' +
       'Si conoces a esta persona y asumes la responsabilidad de hacerla participar en el evento, puedes hacer clic en "Aprobar".\n' +
       'Si crees que es más oportuno no hacerla participar, puedes hacer clic en "Rechazar".\n' +
       'Si es la primera vez que participa en un trabajo espiritual o no la conoces, puedes indicarle que haga una entrevista de conocimiento con alguien de referencia de tu iglesia para luego decidir si la haces participar o no. En ese caso, haz clic en "Entrevista de conocimiento requerida" e indica en los comentarios cómo hacer esta entrevista.',
@@ -161,7 +162,7 @@ const copyByLocale: Record<SiteLocale, LeaderCopy> = {
     modeSpiritual: 'Solo lavori', initiated: 'Fardado', icefluMember: 'Membro ICEFLU', firstTime: 'Prima volta',
     returning: 'Di ritorno',
     instructions:
-      'La persona sopra indicata ha chiesto di partecipare all\'Encontro Europeu e ha dichiarato di fare riferimento alla vostra chiesa/centro.\n' +
+      'La persona sopra indicata ha chiesto di partecipare all\'evento{event} e ha dichiarato di fare riferimento alla vostra chiesa/centro.\n' +
       'Se conosci questa persona e ti assumi la responsabilità di farla partecipare all\'evento puoi cliccare su "Approva".\n' +
       'Se credi sia più opportuno non farla partecipare puoi cliccare su "Rifiuta".\n' +
       'Se è la prima volta che partecipa a un lavoro spirituale o non la conosci, puoi indicarle di fare un colloquio conoscitivo con qualcuno di riferimento della tua chiesa per poi decidere se farla partecipare o meno. In questo caso, clicca su "Necessario colloquio conoscitivo" e indica nei commenti come fare questo colloquio.',
@@ -307,6 +308,12 @@ export default function LeaderReviewPage() {
       : data.attendanceMode === 'spiritual'
         ? copy.modeSpiritual
         : '—';
+  const review = registrationReviewLabelsByLocale[locale];
+  const works = data.selectedWorkLabels ?? data.selectedWorks;
+  // The event's name in the page's language, else in any it has; without one the sentence
+  // still reads ("…to take part in the event and…").
+  const eventTitle = data.eventTitle ? data.eventTitle[locale] || Object.values(data.eventTitle).find(Boolean) || '' : '';
+  const instructions = copy.instructions.replace('{event}', eventTitle ? ` «${eventTitle}»` : '');
 
   return (
     <div className="mx-auto max-w-2xl space-y-6 p-6">
@@ -330,9 +337,21 @@ export default function LeaderReviewPage() {
             <dt className="text-xs uppercase text-slate-500">{copy.stay}</dt>
             <dd className="text-sm text-slate-800">{formatIsoDate(data.checkIn, locale) || '—'} → {formatIsoDate(data.checkOut, locale) || '—'}</dd>
           </div>
+          {data.capacityBucket ? (
+            <div>
+              <dt className="text-xs uppercase text-slate-500">{review.room}</dt>
+              <dd className="text-sm text-slate-800">{data.capacityBucket}</dd>
+            </div>
+          ) : null}
+          {data.membership ? (
+            <div>
+              <dt className="text-xs uppercase text-slate-500">{review.membership}</dt>
+              <dd className="text-sm text-slate-800">{review.memberships[data.membership]}</dd>
+            </div>
+          ) : null}
           <div>
             <dt className="text-xs uppercase text-slate-500">{copy.selectedWorks}</dt>
-            <dd className="text-sm text-slate-800">{data.selectedWorks.length ? data.selectedWorks.join(', ') : '—'}</dd>
+            <dd className="text-sm text-slate-800">{works.length ? works.join(', ') : '—'}</dd>
           </div>
           <div>
             <dt className="text-xs uppercase text-slate-500">{copy.contribution}</dt>
@@ -363,7 +382,7 @@ export default function LeaderReviewPage() {
         ) : null}
 
         <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm leading-6 text-slate-700">
-          {copy.instructions.split('\n').map((line, index) => (
+          {instructions.split('\n').map((line, index) => (
             <p key={index}>{line}</p>
           ))}
         </div>

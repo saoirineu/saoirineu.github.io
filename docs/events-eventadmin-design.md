@@ -505,6 +505,26 @@ Asked for the Slovenia works and Stella Azzurra's events
   this mode) and the participant's membership; visitors pay one rate for any work. The price
   table shows the five rates. Events charged by count (the European Gathering's table) are
   unchanged.
-- **Not done**: the leader's and the administration's review pages still show the total only
-  (they get neither the room nor the membership answer); the admin registrations list shows
-  both.
+- **Review pages** (2026-12-20): `leaderView` and `paymentView` also return the room type
+  (`capacityBucket`), the membership answer and `contribution.meals`, and the leader's view the
+  chosen works by name in the registration's language (`selectedWorkLabels`) and the event's
+  title (`eventTitle`); both pages show the room and the membership, and the leader's page
+  names the event (pure helpers in `functions/src/registrationView.ts`).
+
+## 9. Fixes found trying the Slovenia set-up end to end (2026-12-20)
+
+- **First submission refused by Storage since 2026-09-03.** `createEventRegistration` uploads
+  the documents under the new id before writing the registration, but the hardening of
+  2026-09-03 let uploads in only for an existing pending registration of the uploader, so every
+  first submission (the payment proof is required) failed with `storage/unauthorized`. Uploads
+  are now also allowed while no registration has the id, and deleted again on a failed
+  submission; planting a file in another member's registration still fails (storage tests R1).
+- **Owners could not correct a registration.** The owner's update re-validates the whole
+  payload; with the optional fields a real registration carries it went past the 1000
+  expressions a request may evaluate (also with the rules before §8). The registration rules
+  now bind `request.resource.data` once, `isEventAdmin()` reads the user's roles once, and the
+  update rule checks the owner before the role. A budget guard test files and corrects a
+  registration with every optional field.
+- **Emails and the leader's page said "Encontro Europeu" for every event.** The leader's
+  request, the applicant's outcome and the final confirmation now name the event from its
+  title in the email's language, and read without a name if it has none.

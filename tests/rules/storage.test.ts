@@ -181,6 +181,34 @@ describe('H2 — nobody may plant files in another member\'s registration folder
   });
 });
 
+
+describe('R1 — a first submission can upload its documents', () => {
+  // The registration page uploads the documents under the new id first, then creates
+  // the registration pointing at them (createEventRegistration). Requiring the
+  // registration to exist refused every first submission from 2026-09-03 to 2026-12-20.
+  it('[R1] a member can upload the documents of the registration they are about to create', async () => {
+    await assertSucceeds(
+      uploadBytes(ref(as(BOB), `events/${EVENT_ID}/registrations/reg-new/paymentProof-transfer.pdf`), PDF, pdfMeta)
+    );
+  });
+
+  it('[R1] and remove them again when the registration is not written', async () => {
+    const path = `events/${EVENT_ID}/registrations/reg-new/identityDocument-passport.pdf`;
+    await assertSucceeds(uploadBytes(ref(as(BOB), path), PDF, pdfMeta));
+    await assertSucceeds(deleteObject(ref(as(BOB), path)));
+  });
+
+  it('[guard] a new registration\'s uploads still check the filename', async () => {
+    await assertFails(
+      uploadBytes(ref(as(BOB), `events/${EVENT_ID}/registrations/reg-new/payload.pdf`), PDF, pdfMeta)
+    );
+  });
+
+  it('[guard] nobody can list the uploads of a registration that does not exist', async () => {
+    await assertFails(listAll(ref(as(BOB), `events/${EVENT_ID}/registrations/reg-new`)));
+  });
+});
+
 describe('H3 — no hardcoded email backdoor in storage rules', () => {
   it('[H3] presenting the bootstrap email grants no access to profile documents', async () => {
     const impostor = testEnv.authenticatedContext('impostor', verified(BOOTSTRAP_EMAIL)).storage();

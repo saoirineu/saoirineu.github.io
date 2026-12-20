@@ -78,15 +78,29 @@ service firebase.storage {
         && firestore.get(/databases/(default)/documents/events/$(eventId)/registrations/$(registrationId)).data.status == 'pending';
     }
 
+    // A registration the client is about to create: createEventRegistration uploads its
+    // documents under the new id first, then writes the document pointing at them.
+    function isUnclaimedEventRegistration(eventId, registrationId) {
+      return isSignedIn()
+        && !firestore.exists(/databases/(default)/documents/events/$(eventId)/registrations/$(registrationId));
+    }
+
     // Identity documents, payment proofs and signed consent forms. `read` covers
     // list as well as get, so anything short of ownership would let any account
     // enumerate the whole prefix and download every registrant's documents.
+    // Uploads need the pending registration to be the uploader's, or not to exist yet
+    // (the first submission, whose id nobody else knows); nobody can plant a file in
+    // another member's registration. Removing an upload whose registration was never
+    // written lets the client clean up after a failed submission (a full room type).
     match /events/{eventId}/registrations/{registrationId}/{fileName} {
       allow read: if isAdmin() || isEventAdmin() || ownsEventRegistration(eventId, registrationId);
-      allow create: if ownsPendingEventRegistration(eventId, registrationId)
+      allow create: if (ownsPendingEventRegistration(eventId, registrationId)
+          || isUnclaimedEventRegistration(eventId, registrationId))
         && isAllowedDocument()
         && fileName.matches('(identityDocument|paymentProof|consentDocument)-.*');
-      allow delete: if isAdmin() || ownsPendingEventRegistration(eventId, registrationId);
+      allow delete: if isAdmin()
+        || ownsPendingEventRegistration(eventId, registrationId)
+        || isUnclaimedEventRegistration(eventId, registrationId);
       allow update: if false;
     }
 

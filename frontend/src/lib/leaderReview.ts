@@ -1,5 +1,7 @@
 import { httpsCallable } from 'firebase/functions';
 
+import type { EventMembership } from './events';
+import type { SiteLocale } from './siteLocale';
 import { functions } from './firebase';
 
 // Leader-review client + shared types. Used by the generic events flow
@@ -37,9 +39,19 @@ export type LeaderView = {
   checkIn: string | null;
   checkOut: string | null;
   selectedWorks: string[];
+  /** The chosen works by name (missing from views served before 2026-12-20). */
+  selectedWorkLabels?: string[];
+  /** The event's title in each language, empty where it has none (since 2026-12-20). */
+  eventTitle?: Record<SiteLocale, string>;
+  /** The room type, in 'rooms' capacity mode. */
+  capacityBucket?: string | null;
+  /** The answer to the membership question, with contributions by membership. */
+  membership?: EventMembership | null;
   contribution: {
     nights: number;
     lodging: number;
+    /** Only with room types, where meals are charged apart. */
+    meals?: number;
     spiritualWorks: number;
     extras: number;
     total: number;

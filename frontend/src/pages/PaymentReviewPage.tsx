@@ -4,6 +4,7 @@ import { useParams, useSearchParams } from 'react-router-dom';
 import { fetchPaymentView, submitPaymentResponse, type PaymentDecision, type PaymentView } from '../lib/paymentReview';
 import { siteLocaleOptions, type SiteLocale } from '../lib/siteLocale';
 import { useSiteLocale } from '../providers/useSiteLocale';
+import { registrationReviewLabelsByLocale } from './events/reviewLabels';
 
 type PaymentCopy = {
   title: string;
@@ -201,6 +202,7 @@ export default function PaymentReviewPage() {
       : copy.decPending;
 
   const leaderApproved = data.leaderApproval === 'approved';
+  const review = registrationReviewLabelsByLocale[locale];
 
   return (
     <div className="mx-auto max-w-2xl space-y-6 p-6">
@@ -223,6 +225,18 @@ export default function PaymentReviewPage() {
             <dt className="text-xs uppercase text-slate-500">{copy.mode}</dt>
             <dd className="text-sm text-slate-800">{attendanceLabel}</dd>
           </div>
+          {data.capacityBucket ? (
+            <div>
+              <dt className="text-xs uppercase text-slate-500">{review.room}</dt>
+              <dd className="text-sm text-slate-800">{data.capacityBucket}</dd>
+            </div>
+          ) : null}
+          {data.membership ? (
+            <div>
+              <dt className="text-xs uppercase text-slate-500">{review.membership}</dt>
+              <dd className="text-sm text-slate-800">{review.memberships[data.membership]}</dd>
+            </div>
+          ) : null}
           <div>
             <dt className="text-xs uppercase text-slate-500">{copy.total}</dt>
             <dd className="text-sm font-semibold text-slate-900">{formatCurrency(data.contribution.total, tag)}</dd>
