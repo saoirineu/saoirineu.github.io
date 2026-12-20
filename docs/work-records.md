@@ -221,8 +221,8 @@ From the requester's note on church categories and ICEFLU Brazil quotas (2026-12
     total is entered. They travel with the rates (`icefluQuota.freePlaces`, fixed at 10/1/2 in
     both `FREE_PLACES` and the rules), so records saved before 2026-12-19 keep their minimum.
     The note speaks of fardati; the same reduction is applied to ICEFLU churches' members
-    (to confirm with the requester). Outside the official calendar, where everyone pays the
-    visitor rate, there are none.
+    (to confirm with the requester). They apply in and outside the official calendar; ICEFLU
+    members in it pay nothing anyway, so there they change nothing.
 25. **"Esporta in Excel"** downloads the ticked records that the filters show as an `.xlsx` file:
     one row per record, headed in the page's language, with dates as dates and amounts as
     numbers, so they add up in Excel. The file is built in the browser
