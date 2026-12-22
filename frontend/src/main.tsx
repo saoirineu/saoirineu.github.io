@@ -59,7 +59,28 @@ async function clearLegacyServiceWorkers() {
   return true;
 }
 
+/**
+ * Every deploy replaces the page chunks, so a tab opened before it fails to load the
+ * next page it visits and the app went blank. Phones keep a tab open for days, so
+ * this was common there. Reload once to fetch the current build; a second failure
+ * within a minute (offline, say) is left alone rather than reloading in a loop.
+ */
+function reloadOnStaleChunks() {
+  const reloadedAtKey = 'saoirineu-stale-chunk-reload';
+  window.addEventListener('vite:preloadError', () => {
+    try {
+      const reloadedAt = Number(window.sessionStorage.getItem(reloadedAtKey)) || 0;
+      if (Date.now() - reloadedAt < 60_000) return;
+      window.sessionStorage.setItem(reloadedAtKey, String(Date.now()));
+    } catch {
+      return;
+    }
+    window.location.reload();
+  });
+}
+
 async function bootstrap() {
+  reloadOnStaleChunks();
   const reloading = await clearLegacyServiceWorkers();
   if (reloading) {
     return;

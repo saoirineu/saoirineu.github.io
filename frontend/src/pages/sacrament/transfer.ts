@@ -8,6 +8,7 @@ import type {
   TransportReimbursement,
 } from '../../lib/sacrament';
 import type { ChurchInfo } from '../../lib/works';
+import { parseDecimal } from '../works/form';
 import { linkedChurchNames } from './form';
 
 // Transfers between stocks (from the group's note): an exit's destination is a stock, never
@@ -130,7 +131,7 @@ export function isDestinationReady(choice: DestinationChoice) {
 export function movementFields(values: { date: string; quantity: string; missionary: string; notes: string }): MovementFields {
   return {
     date: values.date,
-    quantity: parseFloat(values.quantity) || 0,
+    quantity: parseDecimal(values.quantity) ?? 0,
     missionaryName: values.missionary.trim() || undefined,
     notes: values.notes.trim() || undefined,
   };

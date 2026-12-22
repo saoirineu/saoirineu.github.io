@@ -567,6 +567,7 @@ export function LoginPage() {
             {copy.email}
             <input
               type="email"
+              autoComplete="email"
               required
               value={email}
               onChange={e => setEmail(e.target.value)}
@@ -577,8 +578,13 @@ export function LoginPage() {
           <label className="block text-sm font-medium text-[color:var(--brand-ink)]">
             {copy.password}
             <span className="mt-1 flex rounded-2xl border border-[color:var(--brand-sand)] bg-white/90 shadow-sm focus-within:border-[color:var(--brand-blue-deep)]">
+              {/* Shown as text, the password would get iOS's capital first letter and autocorrect. */}
               <input
                 type={showPassword ? 'text' : 'password'}
+                autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 required
                 value={password}
                 onChange={e => setPassword(e.target.value)}
@@ -599,6 +605,10 @@ export function LoginPage() {
               {copy.confirmPassword}
               <input
                 type={showPassword ? 'text' : 'password'}
+                autoComplete="new-password"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 required
                 value={passwordConfirmation}
                 onChange={e => setPasswordConfirmation(e.target.value)}

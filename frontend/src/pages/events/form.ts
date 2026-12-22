@@ -143,8 +143,9 @@ export function parseNumberList(value: string): number[] {
     .filter(num => !Number.isNaN(num));
 }
 
+/** A number typed in the admin form; a decimal comma (12,50) counts as a point, as phones in Italian type it. */
 function toNumber(value: string, fallback = 0): number {
-  const parsed = Number(value);
+  const parsed = Number(value.trim().replace(',', '.'));
   return Number.isNaN(parsed) ? fallback : parsed;
 }
 

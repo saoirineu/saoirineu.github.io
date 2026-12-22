@@ -35,6 +35,23 @@ describe('events form helpers', () => {
     expect(validateEventInput(input)).toBeNull();
   });
 
+  it('reads a decimal comma in prices, as phones in Italian type it', () => {
+    const input = buildEventInput({
+      ...initialEventForm,
+      titleEn: 'Gathering',
+      totalSlots: '80',
+      cautionDepositPercent: '27,5',
+      lodgingNightRate: '35,50',
+      mealsNightRate: '12.5',
+      extraLinen: ' 7,5 ',
+      works: [{ id: 'w1', labelEn: 'Work', labelPt: '', labelEs: '', labelIt: '', dateTime: '2026-09-25T19:00', category: '' }]
+    });
+    expect(input.cautionDepositRate).toBeCloseTo(0.275);
+    expect(input.pricing.lodgingNightRate).toBe(35.5);
+    expect(input.pricing.mealsNightRate).toBe(12.5);
+    expect(input.pricing.extraLinen).toBe(7.5);
+  });
+
   it('prefers the explicit slug field when provided', () => {
     const input = buildEventInput({ ...initialEventForm, titleEn: 'X', slug: 'My Event 2026', totalSlots: '10' });
     expect(input.slug).toBe('my-event-2026');

@@ -232,7 +232,7 @@ export default function EventsAdminPage() {
                     <input type="number" min="0" className={inputClass} value={room.capacity} onChange={e => updateRoom(index, { capacity: e.target.value })} />
                   </label>
                   <label className="text-xs text-slate-600">Preço por vaga (€/noite)
-                    <input type="number" min="0" step="0.01" className={inputClass} value={room.pricePerPlace} onChange={e => updateRoom(index, { pricePerPlace: e.target.value })} />
+                    <input type="text" inputMode="decimal" className={inputClass} value={room.pricePerPlace} onChange={e => updateRoom(index, { pricePerPlace: e.target.value })} />
                   </label>
                   <label className="mb-2 flex items-center gap-2 text-xs text-slate-600">
                     <input type="checkbox" checked={room.mealsIncluded} onChange={e => updateRoom(index, { mealsIncluded: e.target.checked })} />
@@ -251,7 +251,7 @@ export default function EventsAdminPage() {
 
         <div className="grid gap-3 rounded-lg bg-slate-100 p-3 sm:grid-cols-4">
           <label className="text-sm text-slate-700">Caução (%)
-            <input type="number" className={inputClass} value={form.cautionDepositPercent} onChange={e => set('cautionDepositPercent', e.target.value)} />
+            <input type="text" inputMode="decimal" className={inputClass} value={form.cautionDepositPercent} onChange={e => set('cautionDepositPercent', e.target.value)} />
           </label>
           <label className="text-sm text-slate-700 sm:col-span-3">Beneficiário
             <input className={inputClass} value={form.paymentBeneficiary} onChange={e => set('paymentBeneficiary', e.target.value)} />
@@ -280,9 +280,12 @@ export default function EventsAdminPage() {
                 <input className="min-w-0 rounded-lg border border-slate-200 px-2 py-1 text-sm" placeholder="EN" value={work.labelEn} onChange={e => updateWork(index, { labelEn: e.target.value })} />
                 <input className="min-w-0 rounded-lg border border-slate-200 px-2 py-1 text-sm" placeholder="ES" value={work.labelEs} onChange={e => updateWork(index, { labelEs: e.target.value })} />
                 <input className="min-w-0 rounded-lg border border-slate-200 px-2 py-1 text-sm" placeholder="IT" value={work.labelIt} onChange={e => updateWork(index, { labelIt: e.target.value })} />
-                <div className="grid min-w-0 grid-cols-[minmax(0,1fr),auto] gap-2 sm:col-span-3 xl:col-span-1">
-                  <DateInput className="w-full min-w-0 rounded-lg border border-slate-200 px-2 py-1 text-sm" value={date} onChange={value => updateWork(index, { dateTime: joinWorkDateTime(value, time) })} />
-                  <input type="time" aria-label="Horário" className="min-w-0 rounded-lg border border-slate-200 px-2 py-1 text-sm" value={time} onChange={e => updateWork(index, { dateTime: joinWorkDateTime(date, e.target.value) })} />
+                {/* On a phone the time field alone is wider than half the row, so the pair wraps rather than cutting the date short. */}
+                <div className="flex min-w-0 flex-wrap gap-2 sm:col-span-3 xl:col-span-1">
+                  <div className="min-w-[8rem] flex-1">
+                    <DateInput className="w-full min-w-0 rounded-lg border border-slate-200 px-2 py-1 text-sm" value={date} onChange={value => updateWork(index, { dateTime: joinWorkDateTime(value, time) })} />
+                  </div>
+                  <input type="time" aria-label="Horário" className="min-w-[6rem] flex-1 rounded-lg border border-slate-200 px-2 py-1 text-sm sm:flex-none" value={time} onChange={e => updateWork(index, { dateTime: joinWorkDateTime(date, e.target.value) })} />
                 </div>
                 {form.worksMode === 'byMembership' ? (
                   <select
@@ -305,11 +308,11 @@ export default function EventsAdminPage() {
         <div className="grid gap-3 rounded-lg bg-slate-100 p-3 sm:grid-cols-3">
           {form.capacityMode === 'total' ? (
             <label className="text-sm text-slate-700">Hospedagem (€/noite)
-              <input type="number" className={inputClass} value={form.lodgingNightRate} onChange={e => set('lodgingNightRate', e.target.value)} />
+              <input type="text" inputMode="decimal" className={inputClass} value={form.lodgingNightRate} onChange={e => set('lodgingNightRate', e.target.value)} />
             </label>
           ) : null}
           <label className="text-sm text-slate-700">Alimentação (€/noite)
-            <input type="number" className={inputClass} value={form.mealsNightRate} onChange={e => set('mealsNightRate', e.target.value)} />
+            <input type="text" inputMode="decimal" className={inputClass} value={form.mealsNightRate} onChange={e => set('mealsNightRate', e.target.value)} />
             {form.capacityMode === 'rooms' ? (
               <span className="mt-1 block text-xs text-slate-500">
                 {appliesTo(roomsWithout(form.rooms, 'mealsIncluded'), 'Todos os tipos de quarto incluem a alimentação.')} Vale também para quem vem só às refeições.
@@ -317,7 +320,7 @@ export default function EventsAdminPage() {
             ) : null}
           </label>
           <label className="text-sm text-slate-700">Extra (lençol/toalhas)
-            <input type="number" className={inputClass} value={form.extraLinen} onChange={e => set('extraLinen', e.target.value)} />
+            <input type="text" inputMode="decimal" className={inputClass} value={form.extraLinen} onChange={e => set('extraLinen', e.target.value)} />
             {form.capacityMode === 'rooms' ? (
               <span className="mt-1 block text-xs text-slate-500">
                 {appliesTo(roomsWithout(form.rooms, 'linenIncluded'), 'Todos os tipos de quarto incluem lençóis e toalhas: o extra não será oferecido.')}
@@ -336,19 +339,19 @@ export default function EventsAdminPage() {
                 Na inscrição cada participante declara se é membro ICEFLU Itália, membro ICEFLU de uma igreja no exterior ou não membro (visitante). Cada trabalho escolhido custa o valor do seu tipo (cura ou calendário oficial); o visitante paga o mesmo valor por qualquer trabalho.
               </p>
               <label className="text-sm text-slate-700">ICEFLU Itália — cura (€)
-                <input type="number" min="0" className={inputClass} value={form.rateItaliaCura} onChange={e => set('rateItaliaCura', e.target.value)} />
+                <input type="text" inputMode="decimal" className={inputClass} value={form.rateItaliaCura} onChange={e => set('rateItaliaCura', e.target.value)} />
               </label>
               <label className="text-sm text-slate-700">ICEFLU Itália — calendário oficial (€)
-                <input type="number" min="0" className={inputClass} value={form.rateItaliaOfficial} onChange={e => set('rateItaliaOfficial', e.target.value)} />
+                <input type="text" inputMode="decimal" className={inputClass} value={form.rateItaliaOfficial} onChange={e => set('rateItaliaOfficial', e.target.value)} />
               </label>
               <label className="text-sm text-slate-700">Visitante — por trabalho (€)
-                <input type="number" min="0" className={inputClass} value={form.rateVisitor} onChange={e => set('rateVisitor', e.target.value)} />
+                <input type="text" inputMode="decimal" className={inputClass} value={form.rateVisitor} onChange={e => set('rateVisitor', e.target.value)} />
               </label>
               <label className="text-sm text-slate-700">ICEFLU exterior — cura (€)
-                <input type="number" min="0" className={inputClass} value={form.rateForeignCura} onChange={e => set('rateForeignCura', e.target.value)} />
+                <input type="text" inputMode="decimal" className={inputClass} value={form.rateForeignCura} onChange={e => set('rateForeignCura', e.target.value)} />
               </label>
               <label className="text-sm text-slate-700">ICEFLU exterior — calendário oficial (€)
-                <input type="number" min="0" className={inputClass} value={form.rateForeignOfficial} onChange={e => set('rateForeignOfficial', e.target.value)} />
+                <input type="text" inputMode="decimal" className={inputClass} value={form.rateForeignOfficial} onChange={e => set('rateForeignOfficial', e.target.value)} />
               </label>
             </>
           ) : (

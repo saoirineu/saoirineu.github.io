@@ -34,7 +34,8 @@ Agents working here should optimize for small, verified changes and preserve use
 
 - Prefer strict typing over `any` casts.
 - Keep Portuguese UI copy and the existing Tailwind-heavy styling approach.
-- Show dates through `frontend/src/lib/dateFormat.ts` and edit them with `components/DateInput.tsx`: dd/MMM/yyyy in pt/es/it, MMM/dd/yyyy in en, following the site language rather than the browser's. Avoid `toLocaleString` and visible native `type="date"` inputs. Store dates as YYYY-MM-DD.
+- Show dates through `frontend/src/lib/dateFormat.ts` and edit them with `components/DateInput.tsx`: dd/MMM/yyyy in pt/es/it, MMM/dd/yyyy in en, following the site language rather than the browser's. Avoid `toLocaleString` and visible native `type="date"` inputs. Store dates as YYYY-MM-DD. On touch screens DateInput's invisible native input lies over the field and takes the tap itself, because iOS Safari opens its picker only for the input the finger touched.
+- Type decimal amounts into `type="text" inputMode="decimal"` fields read with `parseDecimal` (`pages/works/form.ts`), never `type="number"` with `parseFloat`: on an iPhone set to a region with a decimal point, Safari drops a typed comma, so 2,5 L was saved as 25 L. Whole numbers may keep `type="number"`.
 - Store pure form/payload helpers beside their page domain, using the `pages/<domain>/form.ts` pattern.
 - Add tests around pure helpers before expanding refactors; current baseline lives beside the helper modules as `*.test.ts`.
 - Link to existing docs instead of duplicating them in new instruction files.

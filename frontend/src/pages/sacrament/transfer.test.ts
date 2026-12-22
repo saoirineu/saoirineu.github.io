@@ -77,6 +77,10 @@ describe('movementFields', () => {
       date: '2026-12-01', quantity: 2.5, missionaryName: undefined, notes: 'ok',
     });
   });
+
+  it('reads a decimal comma as a point, so 2,5 L stays 2.5 and does not become 25', () => {
+    expect(movementFields({ date: '2026-12-01', quantity: '2,5', missionary: '', notes: '' }).quantity).toBe(2.5);
+  });
 });
 
 describe('a transfer', () => {

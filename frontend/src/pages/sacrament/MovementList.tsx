@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { DateInput } from '../../components/DateInput';
@@ -25,7 +25,7 @@ import {
 } from '../../lib/sacrament';
 import type { ChurchInfo } from '../../lib/works';
 import { useSiteLocale } from '../../providers/useSiteLocale';
-import { formatEuro } from '../works/form';
+import { formatEuro, parseDecimal } from '../works/form';
 import type { Copy } from './copy';
 import { formatSacramentDate, inputCls, labelCls, linkedChurchNames } from './form';
 import { LinkedChurchesField } from './LinkedChurchesField';
@@ -138,14 +138,16 @@ type MovementFieldsFormProps = {
 
 function MovementFieldsForm({ copy, draft, churches, setDraft, unit, destinationOptions, fixedDestination, legacyChurch, refund }: MovementFieldsFormProps) {
   const { locale } = useSiteLocale();
+  const fieldId = useId();
   const set = <K extends keyof MovementDraft>(key: K, value: MovementDraft[K]) => setDraft(current => ({ ...current, [key]: value }));
 
   return (
     <>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <div>
-          <label className={labelCls()}>{copy.movementType}</label>
+          <label className={labelCls()} htmlFor={`${fieldId}-type`}>{copy.movementType}</label>
           <select
+            id={`${fieldId}-type`}
             className={inputCls('w-full')}
             value={draft.type}
             disabled={fixedDestination !== undefined}
@@ -156,21 +158,23 @@ function MovementFieldsForm({ copy, draft, churches, setDraft, unit, destination
           </select>
         </div>
         <div>
-          <label className={labelCls()}>{copy.date}</label>
-          <DateInput className={inputCls('w-full')} value={draft.date} onChange={value => set('date', value)} />
+          <label className={labelCls()} htmlFor={`${fieldId}-date`}>{copy.date}</label>
+          <DateInput id={`${fieldId}-date`} className={inputCls('w-full')} value={draft.date} onChange={value => set('date', value)} />
         </div>
       </div>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <div>
-          <label className={labelCls()}>{copy.missionary}</label>
-          <input type="text" className={inputCls('w-full')} value={draft.missionary} onChange={e => set('missionary', e.target.value)} />
+          <label className={labelCls()} htmlFor={`${fieldId}-missionary`}>{copy.missionary}</label>
+          <input id={`${fieldId}-missionary`} type="text" className={inputCls('w-full')} value={draft.missionary} onChange={e => set('missionary', e.target.value)} />
         </div>
         <div>
-          <label className={labelCls()}>{copy.quantity} ({unit})</label>
+          <label className={labelCls()} htmlFor={`${fieldId}-quantity`}>{copy.quantity} ({unit})</label>
+          {/* Text with a decimal keypad, not type="number": iOS Safari drops the comma
+              typed into a number field, so 2,5 L was saved as 25 L. */}
           <input
-            type="number"
-            min="0"
-            step="0.01"
+            id={`${fieldId}-quantity`}
+            type="text"
+            inputMode="decimal"
             className={inputCls('w-full')}
             value={draft.quantity}
             onChange={e => set('quantity', e.target.value)}
@@ -179,7 +183,7 @@ function MovementFieldsForm({ copy, draft, churches, setDraft, unit, destination
       </div>
       {draft.type === 'exit' && (
         <div>
-          <label className={labelCls()}>{copy.destinationStock}</label>
+          <label className={labelCls()} htmlFor={fixedDestination === undefined ? `${fieldId}-destination` : undefined}>{copy.destinationStock}</label>
           {fixedDestination !== undefined ? (
             <>
               <p className="py-1.5 text-sm text-slate-700">{fixedDestination}</p>
@@ -187,7 +191,7 @@ function MovementFieldsForm({ copy, draft, churches, setDraft, unit, destination
             </>
           ) : (
             <>
-              <select className={inputCls('w-full')} value={draft.destination} onChange={e => set('destination', e.target.value)}>
+              <select id={`${fieldId}-destination`} className={inputCls('w-full')} value={draft.destination} onChange={e => set('destination', e.target.value)}>
                 <option value="">{legacyChurch ? `${copy.noDestination} · ${legacyChurch}` : copy.noDestination}</option>
                 <option value={NEW_STOCK_VALUE}>{copy.newStockOption}</option>
                 {destinationOptions.map(option => (
@@ -251,8 +255,8 @@ function MovementFieldsForm({ copy, draft, churches, setDraft, unit, destination
         </div>
       )}
       <div>
-        <label className={labelCls()}>{copy.notes}</label>
-        <input type="text" className={inputCls('w-full')} value={draft.notes} onChange={e => set('notes', e.target.value)} />
+        <label className={labelCls()} htmlFor={`${fieldId}-notes`}>{copy.notes}</label>
+        <input id={`${fieldId}-notes`} type="text" className={inputCls('w-full')} value={draft.notes} onChange={e => set('notes', e.target.value)} />
       </div>
     </>
   );
@@ -311,15 +315,15 @@ export function MovementList({ item, stocks, churches, copy, uid, canEdit }: Mov
     const rates = ratesQuery.data?.transport;
     return {
       churches: candidates,
-      refund: church && rates ? transportRefund(church, parseFloat(values.quantity) || 0, item.form, rates) : undefined,
+      refund: church && rates ? transportRefund(church, parseDecimal(values.quantity) ?? 0, item.form, rates) : undefined,
     };
   };
   /** An existing transfer's refund, following a corrected quantity. */
   const storedRefundOf = (tx: SacramentTransaction, values: MovementDraft): RefundView | null =>
-    tx.reimbursement ? { churches: [], refund: refundForQuantity(tx.reimbursement, parseFloat(values.quantity) || 0) } : null;
+    tx.reimbursement ? { churches: [], refund: refundForQuantity(tx.reimbursement, parseDecimal(values.quantity) ?? 0) } : null;
 
   const canSave = (values: MovementDraft) => {
-    if (!values.date || !values.quantity || !isDestinationReady(choiceOf(values))) return false;
+    if (!values.date || parseDecimal(values.quantity) === null || !isDestinationReady(choiceOf(values))) return false;
     const refund = refundOf(values);
     return !refund || !!refund.refund;
   };

@@ -22,6 +22,9 @@ export function SiteLocaleProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     document.title = portalFullName(localeState);
+    // The page's language follows the site's: index.html says pt-BR, so phones read
+    // Italian text with a Portuguese voice and Safari offered to translate it.
+    document.documentElement.lang = localeState === 'pt' ? 'pt-BR' : localeState;
   }, [localeState]);
 
   const value = useMemo<SiteLocaleContextValue>(
