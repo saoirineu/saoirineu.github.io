@@ -59,7 +59,8 @@ export function computeLeaderResponse(
     touched = true;
   }
 
-  // Phase 2: the reference church confirms membership after the interview.
+  // Phase 2: the reference church confirms membership after the interview. The outcome is
+  // its final answer: everything that follows an approval waits for leaderApproval to say so.
   if (input.interviewOutcome != null && input.interviewOutcome !== '') {
     if (input.interviewOutcome !== 'approved' && input.interviewOutcome !== 'rejected') {
       return { ok: false, error: 'invalid-outcome' };
@@ -68,6 +69,7 @@ export function computeLeaderResponse(
       return { ok: false, error: 'no-interview-pending' };
     }
     const outcome = input.interviewOutcome as InterviewOutcome;
+    plan.leaderApproval = outcome;
     plan.interview = {
       required: input.currentInterviewRequired as InterviewRequirement,
       status: outcome,

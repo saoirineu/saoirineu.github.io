@@ -11,6 +11,7 @@ import { computeLeaderResponse, LEADER_DECISIONS, type LeaderDecision } from './
 import { signReviewToken, verifyReviewToken, type TokenVerdict } from './reviewToken';
 import { evaluateThrottle, type ThrottleState } from './mailThrottle';
 import { isSelfNominatedLeader } from './leaderReference';
+import { awaitsLeader, leaderChangedBeforeAnswer, leaderReviewGuard, normalizeLeaderAddress, sameLeader } from './leaderLink';
 import { computeCapacityRows, eventCapacityBuckets } from './eventCapacity';
 import { workExitChanges, workExitTransactions } from './workSacrament';
 import { buildTransferConfirmationMail, planTransferConfirmation, transferRecipient } from './transferMail';
@@ -54,8 +55,7 @@ type LeaderComment = {
 
 // Leader token is scoped to events/{eventId}/registrations/{registrationId}.
 function leaderTokenPayload(registrationId: string, leaderEmail: string, eventId: string) {
-  const email = leaderEmail.trim().toLowerCase();
-  return `${eventId}:${registrationId}:${email}`;
+  return `${eventId}:${registrationId}:${normalizeLeaderAddress(leaderEmail)}`;
 }
 
 // Payment token is scoped to the administration mailbox for a given registration.
@@ -147,7 +147,7 @@ function buildLeaderEmailBody(args: { leaderName: string; reviewUrl: string; loc
   return leaderEmailByLocale[args.locale]({ leaderName: args.leaderName, reviewUrl: args.reviewUrl, event: args.event });
 }
 
-// Applicant-facing email when the reference church makes its initial decision.
+// Applicant-facing email when the reference church answers, at first or after an interview.
 // 'interview' covers both approved-interview and approved-psychologist.
 type ApplicantOutcome = 'approved' | 'interview' | 'rejected';
 
@@ -699,8 +699,6 @@ export const onUserApprovalPending = onDocumentWritten(
   }
 );
 
-// Leader-review notification for events/{eventId}/registrations (Part 2, §7.5): emails the
-// reference leader an eventId-scoped tokenized review link.
 /**
  * Keeps events/{eventId}/capacity in step with the registrations that exist.
  *
@@ -915,6 +913,132 @@ export const onDonationSentToTreasurer = onDocumentUpdated(
   }
 );
 
+/** Whether the person registered gave an address of their own as the leader's. */
+async function namesThemselvesAsLeader(data: FirebaseFirestore.DocumentData): Promise<boolean> {
+  const accountEmail = typeof data.userId === 'string' && data.userId
+    ? (await getFirestore().doc(`users/${data.userId}`).get()).data()?.email
+    : undefined;
+  return isSelfNominatedLeader({ leaderEmail: data.centerLeaderEmail, applicantEmails: [data.email, accountEmail] });
+}
+
+/**
+ * Marks a registration for the event admins as naming its own applicant as the leader, or
+ * lifts the mark. Skipped when the address has changed again since `data` was read: the
+ * triggers can run out of order, and that later change has its own.
+ */
+async function markSelfNomination(
+  ref: FirebaseFirestore.DocumentReference,
+  data: FirebaseFirestore.DocumentData,
+  selfNominated: boolean
+) {
+  await getFirestore().runTransaction(async transaction => {
+    const current = (await transaction.get(ref)).data();
+    if (!current || !sameLeader(current, data)) return;
+    transaction.update(ref, selfNominated
+      ? { leaderReviewBlocked: 'self-nominated', leaderReviewBlockedAt: FieldValue.serverTimestamp() }
+      : { leaderReviewBlocked: FieldValue.delete(), leaderReviewBlockedAt: FieldValue.delete() });
+  });
+}
+
+/** Emails the leader a registration names an eventId-scoped, tokenized review link. */
+async function mailLeaderReviewLink(args: {
+  ref: FirebaseFirestore.DocumentReference;
+  data: FirebaseFirestore.DocumentData;
+  eventId: string;
+  mail: { id: string; replace?: boolean };
+}): Promise<QueueOutcome> {
+  const { ref, data, eventId } = args;
+  const leaderEmail = String(data.centerLeaderEmail).trim();
+  const leaderName = typeof data.centerLeader === 'string' ? data.centerLeader.trim() : '';
+  const token = signLeaderToken(ref.id, leaderEmail, leaderTokenSecret.value(), eventId);
+  const reviewUrl = buildLeaderReviewUrl(ref.id, token, eventId);
+  const locale = normalizeLeaderEmailLocale(data.locale);
+
+  return deliverOrQueue(
+    {
+      to: leaderEmail,
+      subject: `Registration approval request — ${registrantName(data)}`,
+      text: buildLeaderEmailBody({ leaderName: leaderName || 'leader', reviewUrl, locale, event: eventName(await registrationEvent(ref), locale) }),
+    },
+    {
+      kind: 'leader-review',
+      ...args.mail,
+      retryAtOnce: true,
+      // Stop once the leader has answered, or the link is out of date.
+      guard: leaderReviewGuard(ref.path, data),
+    }
+  );
+}
+
+/**
+ * Asks the leader a registration names to review it: when it arrives, and when the leader's
+ * address is corrected. `triggerId` keeps a redelivered event from mailing anyone twice.
+ */
+async function requestLeaderReview(args: {
+  ref: FirebaseFirestore.DocumentReference;
+  data: FirebaseFirestore.DocumentData;
+  eventId: string;
+  triggerId: string;
+}) {
+  const { ref, data, eventId, triggerId } = args;
+  if (!normalizeLeaderAddress(data.centerLeaderEmail)) return;
+
+  // The applicant types centerLeaderEmail, so it can point at their own inbox.
+  // Flag it for the event admins and send nothing: a self-addressed approval
+  // link would make leaderApproval meaningless.
+  const selfNominated = await namesThemselvesAsLeader(data);
+  if (selfNominated !== (data.leaderReviewBlocked === 'self-nominated')) {
+    await markSelfNomination(ref, data, selfNominated);
+  }
+
+  // They may also delete and recreate the registration, or change the address, as often
+  // as they like, so cap how often one person can make the portal mail anyone about one event.
+  const userId = typeof data.userId === 'string' ? data.userId : 'unknown';
+  if (!(await consumeMailAllowance(`leader:${eventId}:${userId}`, 5, DAY_MS))) {
+    console.warn(`Leader notice suppressed for ${userId} on ${eventId}: daily allowance spent`);
+    return;
+  }
+
+  if (!selfNominated) {
+    await mailLeaderReviewLink({ ref, data, eventId, mail: { id: `leader-review-${triggerId}` } });
+    return;
+  }
+
+  // Tell a human, rather than leaving the registration silently unreviewed.
+  // Whoever handles it decides whether this is fraud or someone who is
+  // genuinely their own centre's leader.
+  console.warn(`Self-nominated reference leader on ${eventId}/${ref.id}; no review link sent`);
+  const name = registrantName(data);
+  const registrationsUrl = `${appBaseUrl.value().replace(/\/$/, '')}/admin/events/${encodeURIComponent(eventId)}/registrations`;
+  try {
+    await deliverOrQueue(
+      {
+        to: await loadNotificationRecipients(),
+        subject: `Registration needs a reference church — ${name}`,
+        text: [
+          `${name} registered for ${eventId} giving their own address as the reference church leader (${String(data.centerLeaderEmail).trim()}).`,
+          ``,
+          `No approval link was sent, because it would have gone to the applicant.`,
+          `Please ask them for the leader's address. When they correct it in their registration, the link goes to the leader by itself.`,
+          `If they do lead their own church, an event administrator can send them the link from this page:`,
+          registrationsUrl,
+          ``,
+          `Registration: ${ref.id}`,
+        ].join('\n'),
+      },
+      {
+        kind: 'leader-self-nominated',
+        id: `leader-self-nominated-${triggerId}`,
+        retryAtOnce: true,
+        guard: { type: 'docField', path: ref.path, field: 'leaderReviewBlocked', oneOf: ['self-nominated'] },
+      }
+    );
+  } catch (error) {
+    console.error('Failed to queue the self-nomination notice', error);
+  }
+}
+
+// Leader-review notification for events/{eventId}/registrations (Part 2, §7.5).
 export const onEventRegistration = onDocumentCreated(
   {
     document: 'events/{eventId}/registrations/{id}',
@@ -923,85 +1047,24 @@ export const onEventRegistration = onDocumentCreated(
   async event => {
     const data = event.data?.data();
     if (!data) return;
+    await requestLeaderReview({ ref: event.data!.ref, data, eventId: event.params.eventId, triggerId: event.id });
+  }
+);
 
-    const { eventId, id } = event.params;
-    const name = `${data.firstName ?? ''} ${data.lastName ?? ''}`.trim();
-    const leaderEmail = typeof data.centerLeaderEmail === 'string' ? data.centerLeaderEmail.trim() : '';
-    const leaderName = typeof data.centerLeader === 'string' ? data.centerLeader.trim() : '';
-    if (!leaderEmail) return;
-
-    const userId = typeof data.userId === 'string' ? data.userId : 'unknown';
-
-    // The applicant types centerLeaderEmail, so it can point at their own inbox.
-    // Flag it for the event admins and send nothing: a self-addressed approval
-    // link would make leaderApproval meaningless.
-    const accountEmail = userId !== 'unknown'
-      ? (await getFirestore().doc(`users/${userId}`).get()).data()?.email
-      : undefined;
-
-    // They may also delete and recreate the registration freely, so cap how
-    // often one person can make the portal mail anyone about one event.
-    if (!(await consumeMailAllowance(`leader:${eventId}:${userId}`, 5, DAY_MS))) {
-      console.warn(`Leader notice suppressed for ${userId} on ${eventId}: daily allowance spent`);
-      return;
-    }
-
-    if (isSelfNominatedLeader({ leaderEmail, applicantEmails: [data.email, accountEmail] })) {
-      console.warn(`Self-nominated reference leader on ${eventId}/${id}; no review link sent`);
-      await event.data!.ref.update({
-        leaderReviewBlocked: 'self-nominated',
-        leaderReviewBlockedAt: FieldValue.serverTimestamp()
-      });
-
-      // Tell a human, rather than leaving the registration silently unreviewed.
-      // Whoever handles it decides whether this is fraud or someone who is
-      // genuinely their own centre's leader.
-      try {
-        await deliverOrQueue(
-          {
-            to: await loadNotificationRecipients(),
-            subject: `Registration needs a reference church — ${name}`,
-            text: [
-              `${name} registered for ${eventId} giving their own address as the reference church leader (${leaderEmail}).`,
-              ``,
-              `No approval link was sent, because it would have gone to the applicant.`,
-              `Please confirm who the reference church leader is and re-issue the link.`,
-              ``,
-              `Registration: ${id}`,
-            ].join('\n'),
-          },
-          {
-            kind: 'leader-self-nominated',
-            id: `leader-self-nominated-${event.id}`,
-            retryAtOnce: true,
-            guard: { type: 'docField', path: `events/${eventId}/registrations/${id}`, field: 'leaderReviewBlocked', oneOf: ['self-nominated'] },
-          }
-        );
-      } catch (error) {
-        console.error('Failed to queue the self-nomination notice', error);
-      }
-      return;
-    }
-
-    const token = signLeaderToken(id, leaderEmail, leaderTokenSecret.value(), eventId);
-    const reviewUrl = buildLeaderReviewUrl(id, token, eventId);
-    const locale = normalizeLeaderEmailLocale(data.locale);
-    const eventSnapshot = await getFirestore().doc(`events/${eventId}`).get();
-
-    await deliverOrQueue(
-      {
-        to: leaderEmail,
-        subject: `Registration approval request — ${name}`,
-        text: buildLeaderEmailBody({ leaderName: leaderName || 'leader', reviewUrl, locale, event: eventName(eventSnapshot.data(), locale) }),
-      },
-      {
-        kind: 'leader-review',
-        id: `leader-review-${event.id}`,
-        retryAtOnce: true,
-        // Stop once the leader has answered (or the registration is gone).
-        guard: { type: 'docField', path: `events/${eventId}/registrations/${id}`, field: 'leaderApproval', oneOf: [null] },
-      }
-    );
+/**
+ * Sends the review link to the new address when the leader's is corrected before anyone has
+ * answered: the link already sent was signed for the old address, and no longer works.
+ */
+export const onRegistrationLeaderChange = onDocumentUpdated(
+  {
+    document: 'events/{eventId}/registrations/{id}',
+    secrets: [...MAIL_SECRETS, leaderTokenSecret],
+  },
+  async event => {
+    const before = event.data?.before.data();
+    const after = event.data?.after.data();
+    if (!after || !leaderChangedBeforeAnswer(before, after)) return;
+    await requestLeaderReview({ ref: event.data!.after.ref, data: after, eventId: event.params.eventId, triggerId: event.id });
   }
 );
 
@@ -1034,7 +1097,11 @@ function reviewContribution(data: FirebaseFirestore.DocumentData) {
   };
 }
 
-/** The event a registration belongs to, for its works' names. */
+function registrantName(data: FirebaseFirestore.DocumentData): string {
+  return `${data.firstName ?? ''} ${data.lastName ?? ''}`.trim();
+}
+
+/** The event a registration belongs to, for its name and its works' names. */
 async function registrationEvent(ref: FirebaseFirestore.DocumentReference) {
   const eventRef = ref.parent.parent;
   return eventRef ? (await eventRef.get()).data() : undefined;
@@ -1310,7 +1377,7 @@ export const leaderRespond = onCall(
       await approveUserConsentForRegistration(data.userId, ref.id, leaderEmail);
     }
 
-    // Notify the applicant of the reference church's initial decision (Phase 1).
+    // Notify the applicant of the reference church's answer, before or after an interview.
     if (plan.leaderApproval) {
       const outcome = leaderDecisionToApplicantOutcome(plan.leaderApproval);
       const applicantEmail = typeof data.email === 'string' ? data.email.trim() : '';
@@ -1332,9 +1399,9 @@ export const leaderRespond = onCall(
       }
     }
 
-    // On a direct church approval, ask the administration to verify the payment.
+    // Once the church approves, ask the administration to verify the payment.
     if (plan.leaderApproval === 'approved') {
-      const applicantName = `${data.firstName ?? ''} ${data.lastName ?? ''}`.trim() || (payload.id as string);
+      const applicantName = registrantName(data) || (payload.id as string);
       const paymentToken = signPaymentToken(ref.id, leaderTokenSecret.value(), payload.eventId as string);
       const paymentReviewUrl = buildPaymentReviewUrl(ref.id, paymentToken, payload.eventId as string);
       try {
@@ -1360,6 +1427,62 @@ export const leaderRespond = onCall(
   }
 );
 
+/**
+ * An event admin sends the leader the review link again, from the registrations page: it
+ * never arrived, it expired, or the leader's address changed after they asked for an
+ * interview. `address` is the one the admin saw and vouches for. Refusals carry a `reason`,
+ * which the page explains.
+ */
+export const resendLeaderReviewCallable = onCall(
+  { secrets: [...MAIL_SECRETS, leaderTokenSecret] },
+  async request => {
+    await assertCallerIsEventAdmin(request.auth?.uid);
+
+    const { id, eventId, address, confirmSelfNominated } = (request.data ?? {}) as {
+      id?: unknown;
+      eventId?: unknown;
+      address?: unknown;
+      confirmSelfNominated?: unknown;
+    };
+    if (typeof id !== 'string' || !id || typeof eventId !== 'string' || !eventId) {
+      throw new HttpsError('invalid-argument', 'Registration id and event id are required.');
+    }
+
+    const ref = getFirestore().collection('events').doc(eventId).collection('registrations').doc(id);
+    const data = (await ref.get()).data();
+    if (!data) throw new HttpsError('not-found', 'Registration not found.', { reason: 'not-found' });
+    if (!normalizeLeaderAddress(data.centerLeaderEmail)) {
+      throw new HttpsError('failed-precondition', 'No leader email associated with this registration.', { reason: 'no-address' });
+    }
+    if (!awaitsLeader(data)) {
+      throw new HttpsError('failed-precondition', 'This registration is not waiting for its leader.', { reason: 'answered' });
+    }
+    // The person may have changed it since the page was opened: nobody has checked the new one.
+    if (normalizeLeaderAddress(address) !== normalizeLeaderAddress(data.centerLeaderEmail)) {
+      throw new HttpsError('failed-precondition', 'The leader address has changed.', { reason: 'address-changed' });
+    }
+    // Only a person can tell a fraud from someone who does lead their own church.
+    const selfNominated = await namesThemselvesAsLeader(data);
+    if (selfNominated && confirmSelfNominated !== true) {
+      throw new HttpsError('failed-precondition', 'The leader address belongs to the applicant.', { reason: 'self-nominated' });
+    }
+    if (!(await consumeMailAllowance(`leader-resend:${eventId}:${id}`, 5, DAY_MS))) {
+      throw new HttpsError('resource-exhausted', 'This link was sent too many times today.', { reason: 'rate-limited' });
+    }
+
+    // One queued resend per registration: pressing again replaces a link still waiting to go out.
+    const outcome = await mailLeaderReviewLink({ ref, data, eventId, mail: { id: `leader-resend-${id}`, replace: true } });
+    if (outcome === 'cancelled') {
+      throw new HttpsError('failed-precondition', 'This registration changed while the link was being sent.', { reason: 'answered' });
+    }
+    if (data.leaderReviewBlocked === 'self-nominated') await markSelfNomination(ref, data, false);
+
+    const status: 'sent' | 'queued' = outcome === 'sent' ? 'sent' : 'queued';
+    console.log(`Leader review link for ${eventId}/${id} sent again by ${request.auth?.uid}${selfNominated ? ', to the applicant' : ''}: ${status}`);
+    return { status, email: String(data.centerLeaderEmail).trim() };
+  }
+);
+
 // Sends a multilingual email verification to the currently signed-in user.
 // Called from the frontend instead of Firebase's built-in sendEmailVerification so the
 // email body is in all four app languages (it, pt, es, en).
@@ -1377,6 +1500,14 @@ async function assertCallerIsSuperadmin(uid: string | undefined) {
   const roles = await callerSystemRoles(uid);
   if (!roles.includes('superadmin')) {
     throw new HttpsError('permission-denied', 'Only a superadmin can delete a user.');
+  }
+}
+
+/** Mirrors isEventAdmin() in the Firestore rules. */
+async function assertCallerIsEventAdmin(uid: string | undefined) {
+  const roles = await callerSystemRoles(uid);
+  if (!roles.some(role => role === 'superadmin' || role === 'admin' || role === 'eventadmin')) {
+    throw new HttpsError('permission-denied', 'Only an event administrator can send a review link.');
   }
 }
 

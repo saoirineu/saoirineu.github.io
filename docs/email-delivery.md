@@ -268,7 +268,8 @@ An email stops being retried when:
 - **it no longer applies** (`cancelled`): before every attempt a guard re-checks the
   data, so a late email never contradicts it — a decision email only goes out if the
   profile still has that status, an admin notice only while the submission is still
-  pending, a review request only until the leader or the administration has answered,
+  pending, a review request only until the leader or the administration has answered
+  (and, for a leader, while the registration still names that address),
   a confirmation link only while the address is unconfirmed, a Sacrament transfer
   confirmation only while the transfer exists, and a donation's request to the treasurer
   (`treasurer-approval`, to amministrazione.iceflu@santodaime.it, see
@@ -312,6 +313,7 @@ relay takes at most 120 messages an hour for the whole domain. Counters are in
 | Confirmation emails, the admin's resend included | 6 an hour per account |
 | Notices of a submitted profile | 5 a day per account |
 | Requests to a leader | 5 a day per account and event |
+| A leader's link sent again by an event admin | 5 a day per registration |
 
 ### Account confirmation
 

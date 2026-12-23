@@ -45,6 +45,11 @@ test('malformed events degrade to an empty or zero bucket rather than throwing',
   assert.deepEqual(eventCapacityBuckets({ capacityMode: 'rooms', rooms: [{ capacity: 3 }] }), []);
 });
 
+test('a room type whose name cannot be a document id does not stop the others', () => {
+  const rooms = ['Camera 3/4 posti', '.', '..', '__camera__', 'Camera 3-4 posti'].map(name => ({ name, capacity: 4 }));
+  assert.deepEqual(eventCapacityBuckets({ capacityMode: 'rooms', rooms }), [{ id: 'Camera 3-4 posti', capacity: 4 }]);
+});
+
 test('reserved counts only blocking registrations in that bucket', () => {
   const rows = computeCapacityRows(
     [{ id: 'total', capacity: 10 }],

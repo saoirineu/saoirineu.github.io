@@ -76,6 +76,21 @@ const leaderRespondCallable = httpsCallable<
   LeaderView
 >(functions, 'leaderRespond');
 
+const resendLeaderReviewCallable = httpsCallable<
+  { id: string; eventId: string; address: string; confirmSelfNominated?: boolean },
+  { status: 'sent' | 'queued'; email: string }
+>(functions, 'resendLeaderReviewCallable');
+
+/**
+ * An event admin sends the leader the review link again, to the address they were shown: it
+ * is refused if the registration names another one by now. `confirmSelfNominated` sends it
+ * even to an address of the applicant's own, for someone who does lead their church.
+ */
+export async function resendLeaderReview(args: { id: string; eventId: string; address: string; confirmSelfNominated?: boolean }) {
+  const result = await resendLeaderReviewCallable(args);
+  return result.data;
+}
+
 export async function fetchLeaderView(args: { id: string; token: string; eventId?: string }) {
   const result = await leaderViewCallable(args);
   return result.data;

@@ -294,6 +294,8 @@ export type EventRegistrationRecord = Omit<EventRegistrationInput, 'status'> & {
   leaderApproval?: LeaderApprovalDecision;
   paymentApproval?: 'approved' | 'rejected';
   interview?: RegistrationInterview;
+  /** The applicant gave their own address as the leader's, so no review link was sent. */
+  leaderReviewBlocked?: 'self-nominated';
 };
 
 const capacityBlockingStatuses: EventRegistrationStatus[] = ['pending', 'under-review', 'approved'];
@@ -445,7 +447,8 @@ function mapEventRegistration(id: string, eventId: string, value: unknown): Even
     userId: asOptionalString(data.userId),
     leaderApproval: mapEventLeaderApproval(data.leaderApproval),
     paymentApproval: mapEventPaymentApproval(data.paymentApproval),
-    interview: mapEventInterview(data.interview)
+    interview: mapEventInterview(data.interview),
+    leaderReviewBlocked: data.leaderReviewBlocked === 'self-nominated' ? 'self-nominated' : undefined
   };
 }
 

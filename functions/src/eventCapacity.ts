@@ -23,8 +23,17 @@ export function statusBlocksCapacity(status: unknown): boolean {
 }
 
 /**
+ * Whether a counter can be kept in a document of this name. The event form refuses the names
+ * that cannot; an event saved before 2026-12-23 may still have one, such as "Camera 3/4".
+ */
+function isDocumentId(name: string): boolean {
+  return name !== '' && !name.includes('/') && name !== '.' && name !== '..' && !/^__.*__$/.test(name);
+}
+
+/**
  * Mirrors eventCapacityBuckets in the frontend: 'rooms' mode gives one bucket per
- * room name, anything else a single bucket called 'total'.
+ * room name, anything else a single bucket called 'total'. A room type whose name cannot
+ * hold a counter is left out, so that it does not stop the count of the others.
  */
 export function eventCapacityBuckets(event: Record<string, unknown> | undefined): CapacityBucket[] {
   if (!event) return [];
@@ -38,7 +47,7 @@ export function eventCapacityBuckets(event: Record<string, unknown> | undefined)
         const capacity = typeof entry.capacity === 'number' && entry.capacity >= 0 ? entry.capacity : 0;
         return { id, capacity };
       })
-      .filter(bucket => bucket.id !== '');
+      .filter(bucket => isDocumentId(bucket.id));
   }
 
   const totalSlots = typeof event.totalSlots === 'number' && event.totalSlots >= 0 ? event.totalSlots : 0;

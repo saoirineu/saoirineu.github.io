@@ -138,7 +138,16 @@ export function slugify(value: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
-export type EventValidationError = 'title' | 'slug' | 'capacity' | 'cautionDepositRate' | 'works' | 'workCategory' | 'pricing';
+export type EventValidationError = 'title' | 'slug' | 'capacity' | 'roomName' | 'cautionDepositRate' | 'works' | 'workCategory' | 'pricing';
+
+/**
+ * Whether a room type can carry this name. Its places are counted in a document named after
+ * it, events/{id}/capacity/{name}, so Firestore's limits on document ids apply: with a "/"
+ * nobody could register for the type. The rules allow a registration's type 120 characters.
+ */
+export function isUsableRoomName(name: string): boolean {
+  return !name.includes('/') && name !== '.' && name !== '..' && !/^__.*__$/.test(name) && name.length <= 120;
+}
 
 function isRate(value: unknown) {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0;
@@ -160,6 +169,8 @@ export function validateEventInput(input: EventInput): EventValidationError | nu
     || new Set(input.rooms.map(room => room.name.trim())).size !== input.rooms.length
   ) {
     return 'capacity';
+  } else if (!input.rooms.every(room => isUsableRoomName(room.name.trim()))) {
+    return 'roomName';
   }
 
   if (input.cautionDepositRate < 0 || input.cautionDepositRate > 1) return 'cautionDepositRate';

@@ -2,7 +2,7 @@ PORT ?= 5174
 FIREBASE_PROJECT ?= sao-irineu
 FIREBASE ?= $(shell which firebase 2>/dev/null || echo npx firebase)
 
-.PHONY: serve up aup firestore-rules storage-rules firebase-rules deploy-functions deploy-backend backup migrate-dry migrate migrate-and-clean mailjet-secrets mailjet-webhooks mail-relay-secret leader-token-secret regenerate-leader-token leader-link test-rules test test-mail-queue
+.PHONY: serve up aup firestore-rules storage-rules firebase-rules deploy-functions deploy-backend backup migrate-dry migrate migrate-and-clean mailjet-secrets mailjet-webhooks mail-relay-secret leader-token-secret regenerate-leader-token leader-link test-rules test-functions test
 
 serve:
 	npm --prefix frontend run dev -- --host --port $(PORT)
@@ -22,17 +22,17 @@ tests/rules/node_modules:
 test-rules: tests/rules/node_modules
 	./tests/rules/run.sh
 
-# The outbound mail queue (claims, retries, guards, expiry) against a throwaway
-# Firestore emulator with fake mail delivery. Needs a JDK 21+, like test-rules;
-# tests/with-jdk21.sh finds one when the JDK on PATH is older.
-test-mail-queue:
-	npm --prefix functions run build
-	./tests/with-jdk21.sh $(FIREBASE) emulators:exec --only firestore --project sao-irineu-test "node --test functions/lib/mailQueueRuntime.emulator.js"
+# The Cloud Functions: the unit tests, then the mail queue and an event registration from
+# the form to the confirmation, against a throwaway Firestore emulator with email
+# intercepted. Needs a JDK 21+, like test-rules; tests/with-jdk21.sh finds one when the
+# JDK on PATH is older.
+test-functions:
+	npm --prefix functions test
+	./tests/with-jdk21.sh $(FIREBASE) emulators:exec --only firestore --project sao-irineu-test "node --test --test-concurrency=1 functions/lib/*.emulator.js"
 
 # Everything that can run without credentials.
-test: test-rules test-mail-queue
+test: test-rules test-functions
 	npm --prefix frontend test
-	npm --prefix functions test
 
 firestore-rules:
 	$(FIREBASE) deploy --only firestore:rules --project $(FIREBASE_PROJECT)

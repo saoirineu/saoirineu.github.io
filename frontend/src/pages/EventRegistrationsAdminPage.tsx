@@ -14,6 +14,14 @@ import {
   type EventRegistrationRecord,
   type EventRegistrationStatus
 } from '../lib/eventRegistrations';
+import { resendLeaderReview } from '../lib/leaderReview';
+import {
+  canSendLeaderLink,
+  leaderLinkErrorMessage,
+  leaderLinkSentMessage,
+  needsSelfNominationConfirm,
+  selfNominationQuestion
+} from './events/leaderLink';
 
 const statusOptions: EventRegistrationStatus[] = ['pending', 'approved', 'under-review', 'payment-overdue', 'rejected', 'archived'];
 
@@ -49,10 +57,10 @@ function leaderBadge(registration: EventRegistrationRecord) {
   const { leaderApproval, interview } = registration;
   if (!leaderApproval) return null;
   const label =
-    leaderApproval === 'approved' ? 'Líder: aprovado'
-    : leaderApproval === 'approved-interview' ? 'Líder: aprovado (entrevista)'
-    : leaderApproval === 'approved-psychologist' ? 'Líder: aprovado (psicólogo)'
-    : 'Líder: rejeitado';
+    leaderApproval === 'approved' ? 'Dirigente: aprovado'
+    : leaderApproval === 'approved-interview' ? 'Dirigente: aprovado (entrevista)'
+    : leaderApproval === 'approved-psychologist' ? 'Dirigente: aprovado (psicólogo)'
+    : 'Dirigente: rejeitado';
   const cls =
     leaderApproval === 'approved' ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
     : leaderApproval === 'rejected' ? 'border-rose-200 bg-rose-50 text-rose-800'
@@ -73,6 +81,15 @@ function paymentBadge(registration: EventRegistrationRecord) {
     ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
     : 'border-rose-200 bg-rose-50 text-rose-800';
   return <span className={`inline-flex rounded-full border px-2 py-1 text-xs font-medium ${cls}`}>{label}</span>;
+}
+
+function blockedReviewBadge(registration: EventRegistrationRecord) {
+  if (!registration.leaderReviewBlocked) return null;
+  return (
+    <span className="inline-flex rounded-full border border-rose-200 bg-rose-50 px-2 py-1 text-xs font-medium text-rose-800">
+      Link não enviado: indicou o próprio e-mail como dirigente
+    </span>
+  );
 }
 
 async function openDocument(path?: string) {
@@ -112,6 +129,20 @@ export default function EventRegistrationsAdminPage() {
     }
   });
 
+  const leaderLinkMutation = useMutation({
+    mutationFn: async (registration: EventRegistrationRecord) => {
+      const address = registration.centerLeaderEmail ?? '';
+      const args = { id: registration.id, eventId: slug, address };
+      try {
+        return await resendLeaderReview(args);
+      } catch (error) {
+        if (!needsSelfNominationConfirm(error) || !window.confirm(selfNominationQuestion(address))) throw error;
+        return resendLeaderReview({ ...args, confirmSelfNominated: true });
+      }
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: ['eventRegistrations', slug] })
+  });
+
   const deleteMutation = useMutation({
     mutationFn: (registration: EventRegistrationRecord) => deleteEventRegistration({ event: event!, registration }),
     onSuccess: async () => {
@@ -148,14 +179,17 @@ export default function EventRegistrationsAdminPage() {
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div>
                 <h2 className="text-lg font-semibold text-slate-900">{registration.firstName} {registration.lastName}</h2>
-                <p className="text-sm text-slate-600">{registration.country} · {registration.church} · {registration.centerLeader}</p>
+                <p className="break-words text-sm text-slate-600">
+                  {registration.country} · {registration.church} · {registration.centerLeader}
+                  {registration.centerLeaderEmail ? ` (${registration.centerLeaderEmail})` : ''}
+                </p>
                 <p className="mt-1 text-sm text-slate-700">
                   {registration.attendanceMode}
                   {event?.capacityMode === 'rooms' && registration.capacityBucket ? ` (${registration.capacityBucket})` : ''}
                   {registration.membership ? ` · ${membershipLabels[registration.membership]}` : ''}
                   {' · '}{registration.selectedWorks.length} trabalho(s) · {formatCurrency(registration.contribution.total)}
                 </p>
-                <div className="mt-2 flex flex-wrap gap-2">{leaderBadge(registration)}{paymentBadge(registration)}</div>
+                <div className="mt-2 flex flex-wrap gap-2">{leaderBadge(registration)}{blockedReviewBadge(registration)}{paymentBadge(registration)}</div>
               </div>
               <div className="flex flex-col items-start gap-2 sm:items-end">
                 <div className={`inline-flex rounded-xl border text-sm ${statusAccent[registration.status]}`}>
@@ -187,6 +221,16 @@ export default function EventRegistrationsAdminPage() {
                   >
                     Rejeitar pagamento
                   </button>
+                  {canSendLeaderLink(registration) ? (
+                    <button
+                      type="button"
+                      className="rounded border border-blue-300 px-2 py-1 font-medium text-blue-700 disabled:opacity-50"
+                      disabled={leaderLinkMutation.isPending}
+                      onClick={() => leaderLinkMutation.mutate(registration)}
+                    >
+                      {leaderLinkMutation.isPending && leaderLinkMutation.variables?.id === registration.id ? 'Enviando…' : 'Reenviar link ao dirigente'}
+                    </button>
+                  ) : null}
                   {registration.identityDocumentPath ? <button type="button" className="rounded border border-slate-300 px-2 py-1 font-medium text-slate-700" onClick={() => openDocument(registration.identityDocumentPath)}>Documento</button> : null}
                   {registration.paymentProofPath ? <button type="button" className="rounded border border-slate-300 px-2 py-1 font-medium text-slate-700" onClick={() => openDocument(registration.paymentProofPath)}>Comprovante</button> : null}
                   {registration.consentDocumentPath ? <button type="button" className="rounded border border-slate-300 px-2 py-1 font-medium text-slate-700" onClick={() => openDocument(registration.consentDocumentPath)}>Consentimento</button> : null}
@@ -199,6 +243,11 @@ export default function EventRegistrationsAdminPage() {
                     Excluir
                   </button>
                 </div>
+                {leaderLinkMutation.variables?.id === registration.id && !leaderLinkMutation.isPending ? (
+                  <p role="status" className={`max-w-full break-words text-xs sm:max-w-md sm:text-right ${leaderLinkMutation.isError ? 'text-rose-700' : 'text-emerald-700'}`}>
+                    {leaderLinkMutation.data ? leaderLinkSentMessage(leaderLinkMutation.data) : leaderLinkErrorMessage(leaderLinkMutation.error)}
+                  </p>
+                ) : null}
               </div>
             </div>
           </article>

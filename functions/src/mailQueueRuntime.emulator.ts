@@ -1,9 +1,5 @@
 // Mail queue against the Firestore emulator, with a fake relay and a controllable clock.
-// Not part of `npm test` (it needs the emulator). Run from the repo root:
-//
-//   npm --prefix functions run build
-//   npx firebase emulators:exec --only firestore --project sao-irineu-test \
-//     "node --test functions/lib/mailQueueRuntime.emulator.js"
+// Not part of `npm test` (it needs the emulator); from the repo root: make test-functions
 
 import assert from 'node:assert/strict';
 import { after, beforeEach, test } from 'node:test';

@@ -4,6 +4,7 @@
 
 import { FieldValue, Timestamp, type DocumentReference, type Firestore } from 'firebase-admin/firestore';
 
+import { leaderReviewGuardAllows } from './leaderLink';
 import {
   ATTEMPT_LEASE_MS,
   IMMEDIATE_RETRY_DELAY_MS,
@@ -49,7 +50,8 @@ export function createMailQueue(deps: MailQueueDeps) {
       return (await deps.isEmailVerified(guard.uid)) === false;
     }
     const snapshot = await deps.db.doc(guard.path).get();
-    return docFieldGuardAllows(guard, { exists: snapshot.exists, data: snapshot.data() });
+    const document = { exists: snapshot.exists, data: snapshot.data() };
+    return guard.type === 'leaderReview' ? leaderReviewGuardAllows(guard, document) : docFieldGuardAllows(guard, document);
   }
 
   /**

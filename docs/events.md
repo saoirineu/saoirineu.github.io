@@ -2,12 +2,12 @@
 
 How the events engine works today: what an event is made of, what happens to a registration
 from the form to the final confirmation, and what to watch for. Checked against the code on
-2026-12-22.
+2026-12-23.
 
 - Fields of each document: [firestore-schema.md](firestore-schema.md).
 - Why it was built this way: [the archived design record](archive/events-eventadmin-design.md).
 - Known problems and planned work: [roadmap.md](roadmap.md). The numbers below, such as
-  "task 1", refer to it.
+  "task 4", refer to it.
 
 The European Gathering has no code of its own: it is the event `encontro-europeu-2026`, and
 `/european-gathering` redirects to it.
@@ -31,7 +31,9 @@ changed later. The page checks the form with `validateEventInput()` in
   that is not `published`. Home lists the published ones to approved members.
 - **Places.** Either a total for the event (`capacityMode: 'total'`), or room types
   (`'rooms'`), each with its places, price per place and night, and whether meals and linen
-  are included.
+  are included. A room type is counted in a document named after it, so the form refuses a
+  name with a slash ("Camera 3-4 posti" works, "Camera 3/4 posti" does not). An event saved
+  before 2026-12-23 may still have one: nobody can register for that type until it is renamed.
 - **Contribution for the works.** Either by how many works the person attends and whether they
   are a visitor, a fardado or an ICEFLU member (`worksMode: 'byCount'`), or a price per work
   that depends on its category (healing work or official calendar) and on the membership the
@@ -45,21 +47,20 @@ changed later. The page checks the form with `validateEventInput()` in
 
 1. Create it in `/admin/events` as a draft: title in the four languages, works, places,
    prices, payment details.
-2. Give room types names **without a slash**. "Camera 3-4 posti" works; "Camera 3/4 posti"
-   makes every registration for that type fail (task 3).
-3. Publish it, and file a trial registration with a test account and an address you can read.
-4. If you change the places or the room types after people have registered, run
+2. Publish it, and file a trial registration with a test account and an address you can read.
+3. If you change the places or the room types after people have registered, run
    `node scripts/recount-event-capacity.mjs --write`. The counters are recounted only when a
-   registration changes (task 14).
+   registration changes (task 14). Do not rename a room type by then: the registrations made
+   for it would no longer count (task 40).
 
 ## A registration, step by step
 
 | Step | What happens | Where |
 | --- | --- | --- |
 | 1. The person submits | The files are uploaded under the new registration's id, then the registration is written as `pending`. If the write fails, the files are deleted | `createEventRegistration()` in [eventRegistrations.ts](../frontend/src/lib/eventRegistrations.ts) |
-| 2. The leader is emailed | A link signed for that registration and that leader's address, in the person's language | `onEventRegistration` |
+| 2. The leader is emailed | A link signed for that registration and that leader's address, in the person's language. If the person corrects the address before anyone has answered, the new address gets its own link | `onEventRegistration`, `onRegistrationLeaderChange` |
 | 3a. The leader approves | `leaderApproval: 'approved'`. The person is told, any consent sent with the registration becomes approved, and the administration is asked to check the payment | `leaderRespond` |
-| 3b. The leader asks for an interview | `leaderApproval: 'approved-interview'`, `interview.status: 'awaiting'`. The person is told to contact their centre. The leader records the outcome later, through the same link | `leaderRespond` |
+| 3b. The leader asks for an interview | `leaderApproval: 'approved-interview'`, `interview.status: 'awaiting'`. The person is told to contact their centre. The leader records the outcome later, through the same link. It counts as their answer, and the registration goes on as in 3a or 3c | `leaderRespond` |
 | 3c. The leader refuses | `leaderApproval: 'rejected'`. The person is told | `leaderRespond` |
 | 4. The payment is approved | `paymentApproval: 'approved'`, by the administration's link or by an event admin | `paymentRespond`, or the registrations page |
 | 5. Both have approved | The status becomes `approved` and the person gets the final confirmation | `onRegistrationBothApproved` |
@@ -68,17 +69,13 @@ The functions are in [functions/src/index.ts](../functions/src/index.ts). The le
 are worked out in [leaderDecision.ts](../functions/src/leaderDecision.ts), which has unit
 tests. It also accepts `approved-psychologist`, but the leader's page no longer offers it.
 
-**Where this breaks today**
+**Where this breaks today:** a refusal does not free the place (task 4). The status stays
+`pending` until an event admin changes it.
 
-- **After an interview, the registration stops** (task 1). Recording a positive outcome leaves
-  `leaderApproval` at `approved-interview`, so steps 4 and 5 never start. Until it is fixed,
-  the leader can press "Approve" after recording the outcome: the page shows the first set of
-  buttons again, and that approval starts step 4.
-- **Correcting the leader's email sends nothing** (task 2). The link already sent stops
-  working, because it is signed for the old address, and the new address gets none. Send one
-  by hand with `make leader-link` (below).
-- **A refusal does not free the place** (task 4). The status stays `pending` until an event
-  admin changes it.
+**Registrations stopped before 2026-12-23.** Until then, the outcome of an interview did not
+count as the leader's answer, and the registration went no further. The registrations page
+shows those as "aprovado (entrevista) · pós-entrevista: aprovado" (or "rejeitado"). To move one
+on, the leader opens their link again and presses "Approve" or "Reject".
 
 ### Status and places
 
@@ -92,8 +89,20 @@ get in, and the event admin settles it.
 
 ### Review links
 
-A link carries the time it was issued and stops working after 60 days
-([reviewToken.ts](../functions/src/reviewToken.ts)). To issue a new one for a leader:
+A link stops working 60 days after it was issued
+([reviewToken.ts](../functions/src/reviewToken.ts)), and as soon as the leader's address on the
+registration changes.
+
+To send the leader a new one, press **Reenviar link ao dirigente** on the registrations page.
+It goes to the address shown there, at most five times a day, and only while the leader still
+has something to answer. If the person has changed the address since the page was opened,
+nothing is sent and the page shows the new one.
+
+Once a leader has asked for an interview, a corrected address gets no link by itself:
+otherwise the person could choose who records the outcome. An event admin checks the address
+and presses the button.
+
+To hand a link over some other way, print one:
 
 ```bash
 make leader-link ID=<registrationId> EMAIL=<leaderEmail> EVENT=<slug> BASE=https://portal.santodaime.it
@@ -103,21 +112,23 @@ make leader-link ID=<registrationId> EMAIL=<leaderEmail> EVENT=<slug> BASE=https
 `docs/credentials/leader-token.env`, which is not in git. There is no such command for the
 payment link: approve the payment from the registrations page instead.
 
-If someone gives their own address as the leader's, no link is sent. The registration is
-marked `leaderReviewBlocked` and the people who receive the portal's notices are emailed.
+If someone gives their own address as the leader's, no link is sent. The registrations page
+marks the registration (`leaderReviewBlocked`), and the people who receive the portal's notices
+are emailed. When the person corrects the address, the mark goes and the leader gets the link.
+If they do lead their church, the button sends it to them after asking for a confirmation.
 
 ### Emails
 
 | Email | To | Stops being retried when |
 | --- | --- | --- |
-| Request to review | the leader | the leader has answered |
+| Request to review | the leader | the leader has answered, or the address has changed |
 | The leader's decision | the person | the decision changes |
 | Payment to check | the administration (one fixed address for every event) | the payment is approved or refused |
 | Final confirmation | the person | the status is no longer `approved` |
 | Someone named themselves as leader | the notice recipients | the mark is removed |
 
 They all go through the mail queue ([email-delivery.md](email-delivery.md)). One person can
-trigger at most five leader requests a day per event.
+trigger at most five leader requests a day per event, corrected addresses included.
 
 ## Contribution
 
@@ -153,6 +164,9 @@ that consent stops counting. See [consents.ts](../frontend/src/lib/consents.ts).
   `pages/events/form.test.ts` in the frontend.
 - The leader's decision, the links, the counters and what the review pages show:
   `functions/src/*.test.ts`.
+- A registration from the form to the final confirmation, through the real functions, with the
+  interview, a corrected address and a link sent again:
+  [registrationFlow.emulator.ts](../functions/src/registrationFlow.emulator.ts)
+  (`make test-functions`). Email is intercepted.
 - Who may read, write and upload what: [tests/rules](../tests/rules/README.md).
-- Not covered: the functions that send the emails and move a registration from one step to the
-  next. Tasks 1 and 2 went unnoticed for that reason.
+- Not covered: the pages themselves (task 21).

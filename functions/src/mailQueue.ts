@@ -6,6 +6,8 @@
 // so a single attempt used to lose the email. A queued email is retried on a schedule
 // until it is delivered, stops being relevant (its guard fails), or expires.
 
+import type { LeaderReviewGuard } from './leaderLink';
+
 export type MailKind =
   | 'verification'
   | 'user-approved'
@@ -26,7 +28,8 @@ export type MailKind =
  */
 export type MailGuard =
   | { type: 'docField'; path: string; field: string; oneOf: (string | null)[] }
-  | { type: 'emailUnverified'; uid: string };
+  | { type: 'emailUnverified'; uid: string }
+  | LeaderReviewGuard;
 
 export type MailStatus = 'pending' | 'sent' | 'cancelled' | 'failed';
 

@@ -4,7 +4,7 @@
 # firebase-tools requires a JDK 21 or newer for the emulators, which is often
 # newer than the JDK a machine has on PATH — so locate one rather than failing
 # with firebase-tools' own message, which does not say where to find it.
-# Used by tests/rules/run.sh and `make test-mail-queue`.
+# Used by tests/rules/run.sh and `make test-functions`.
 set -euo pipefail
 
 java_major() {

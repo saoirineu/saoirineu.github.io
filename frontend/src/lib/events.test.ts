@@ -59,6 +59,14 @@ describe('validateEventInput', () => {
     }))).toBe('capacity');
   });
 
+  it('refuses a room type name its places could not be counted under', () => {
+    const named = (name: string) => validateEventInput(baseInput({
+      capacityMode: 'rooms', totalSlots: undefined, rooms: [{ name: 'Tenda', capacity: 2, pricePerPlace: 10 }, { name, capacity: 6, pricePerPlace: 40 }]
+    }));
+    for (const name of ['Camera 3/4 posti', '/', '.', '..', '__camera__', 'x'.repeat(121)]) expect(named(name)).toBe('roomName');
+    for (const name of ['Camera 3-4 posti', 'Camera n. 3', 'Quarto duplo (com banheiro)', '_camera_', 'x'.repeat(120)]) expect(named(name)).toBeNull();
+  });
+
   it('needs a price per place for every room type (requester\'s note, 2026-12-14)', () => {
     const rooms = (pricePerPlace?: number) => baseInput({ capacityMode: 'rooms', totalSlots: undefined, rooms: [{ name: 'A', capacity: 6, pricePerPlace }] });
     expect(validateEventInput(rooms())).toBe('pricing');

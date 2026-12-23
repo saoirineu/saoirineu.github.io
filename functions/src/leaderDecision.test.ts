@@ -53,14 +53,16 @@ test('phase-2 outcome requires a pending interview', () => {
   assert.equal(missing.ok, false);
 });
 
-test('phase-2 approved is terminal, rejected is not', () => {
+test('phase-2 outcome is the final answer: approved is terminal, rejected is not', () => {
   const approved = computeLeaderResponse({ interviewOutcome: 'approved', currentInterviewRequired: 'standard', hasComment: false });
   assert.ok(approved.ok);
+  assert.equal(approved.plan.leaderApproval, 'approved');
   assert.deepEqual(approved.plan.interview, { required: 'standard', status: 'approved', resolved: true });
   assert.equal(approved.plan.terminalApproval, true);
 
   const rejected = computeLeaderResponse({ interviewOutcome: 'rejected', currentInterviewRequired: 'psychologist', hasComment: false });
   assert.ok(rejected.ok);
+  assert.equal(rejected.plan.leaderApproval, 'rejected');
   assert.deepEqual(rejected.plan.interview, { required: 'psychologist', status: 'rejected', resolved: true });
   assert.equal(rejected.plan.terminalApproval, false);
 });

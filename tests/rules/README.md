@@ -12,7 +12,7 @@ npm --prefix tests/rules test -- firestore   # one file
 First run installs deps and downloads the emulators. Needs **JDK 21 or newer** —
 `run.sh` locates one automatically (`/usr/libexec/java_home`, then Homebrew) and tells
 you how to install one if it cannot. The lookup lives in `tests/with-jdk21.sh`, which
-`make test-mail-queue` uses too.
+`make test-functions` uses too.
 
 ## What the tags mean
 
@@ -26,8 +26,8 @@ Each test name carries a tag:
   `.fails`. The suite stays green and the debt stays visible.
 
 ```
-make test-rules     # 183 tests on 2026-12-22, all passing
-make test           # + mail queue (15) + frontend (302) + functions (118)
+make test-rules     # 183 tests on 2026-12-23, all passing
+make test           # + functions (127, and 31 on the emulator) + frontend (310)
 ```
 
 A red run means a real regression, so treat it as one.

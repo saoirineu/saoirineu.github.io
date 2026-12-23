@@ -44,6 +44,7 @@ const validationMessages: Record<string, string> = {
   title: 'Informe ao menos um título.',
   slug: 'Slug inválido (apenas minúsculas, números e hífens).',
   capacity: 'Configure a capacidade (vagas totais ou quartos válidos).',
+  roomName: 'Nome de tipo de quarto inválido: não use barra (escreva "3-4", não "3/4") e use até 120 caracteres.',
   cautionDepositRate: 'A caução deve estar entre 0% e 100%.',
   works: 'Adicione ao menos um trabalho (e exatamente um para evento único).',
   workCategory: 'Indique se cada trabalho é de cura ou do calendário oficial.',

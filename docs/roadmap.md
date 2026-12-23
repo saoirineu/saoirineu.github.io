@@ -11,56 +11,22 @@ What to fix and build next, from a review of the code and the docs on 2026-12-22
 
 ## Start here
 
-1. Tasks 1, 2 and 3: each one can stop an event registration, and only someone who knows the
-   workaround gets it moving again.
-2. Task 9: a security update of the development server.
-3. Task 10: today a push to `main` publishes the site without running a single test.
+1. Tasks 4 and 5: what still gets in the way of an event. A refused registration keeps its
+   place, and closing the event hides it from the people registered.
+2. Task 11: the backup leaves out most of the data.
+3. Task 16: the other security updates of the dependencies.
 
 ## Bugs
 
 | # | Problem | Size |
 | --- | --- | --- |
-| 1 | A registration approved after an interview goes no further | S |
-| 2 | Correcting the leader's email leaves the registration without a valid link | M |
-| 3 | A "/" in a room type's name blocks registrations for it | S |
 | 4 | A refused registration keeps its place | S |
 | 5 | Closing an event hides it from the people registered | M |
 | 6 | Emptying an optional field does not save | S |
 | 7 | The "who initiated me" suggestions are always empty for members | S |
-| 8 | What the leader writes, and blocked reviews, are not shown to anyone | S |
-
-### 1. Approval after an interview
-
-When the leader records a positive interview, `computeLeaderResponse()` in
-[leaderDecision.ts](../functions/src/leaderDecision.ts) changes `interview` and leaves
-`leaderApproval` at `approved-interview`. The payment email and the final confirmation both
-wait for `approved`, so neither is sent. A negative interview has the same problem: the person
-is not told. Reproduced with the compiled function.
-
-*Fix:* have the outcome also set `leaderApproval` to `approved` or `rejected`, and extend its
-unit tests. Then look for registrations with `interview.status` set and `leaderApproval` still
-at `approved-interview`: they are stuck.
-*Until then:* the leader can press "Approve" after recording the outcome.
-
-### 2. Correcting the leader's email
-
-The review link is signed for the leader's address, and it is emailed only when the
-registration is created. If the person corrects the address, the old link stops working and no
-new one goes out. Reproduced with the compiled token code.
-
-*Fix:* send a new link when `centerLeaderEmail` changes before the leader has answered, within
-the same daily allowance, and add a "resend the link" button to the registrations page.
-*Until then:* `make leader-link` ([events.md](events.md#review-links)).
-
-### 3. A slash in a room type's name
-
-Each room type is counted in a document named after it, `events/{id}/capacity/{name}`, and a
-"/" makes that path invalid. "Camera 3/4 posti" is a natural name to type. Reproduced with the
-paths the page and the server build: both throw an error.
-
-*Fix:* refuse "/" in `validateEventInput()` ([events.ts](../frontend/src/lib/events.ts)) with a
-message that says why. Better still, give room types an id of their own, which also lets them
-be renamed.
+| 8 | What the leader writes is not shown to anyone | S |
+| 39 | The leader and the administration read "Room type: total" for events without room types | S |
+| 40 | Renaming a room type loses the registrations already made for it | M |
 
 ### 4. A refused registration keeps its place
 
@@ -97,28 +63,41 @@ on the emulator.
 
 *Fix:* suggest from a small list that members may read, or drop the suggestions.
 
-### 8. The leader's comments, and blocked reviews
+### 8. The leader's comments
 
 The leader's page asks them to write how to do the interview, but only that page shows the
-comment: neither the person nor the event admins see it. A registration blocked because the
-person named themselves as leader (`leaderReviewBlocked`) is not marked in the admin list
-either; the notice recipients get one email.
+comment: neither the person nor the event admins see it.
 
-*Fix:* show both in `/admin/events/:slug/registrations`, and put the comment in the email that
-tells the person about the interview.
+*Fix:* show it in `/admin/events/:slug/registrations`, and put it in the email that tells the
+person about the interview.
+
+### 39. "Room type: total"
+
+An event that counts its places in one total stores `total` as the registration's
+`capacityBucket`, and `registrationRoom()` in
+[registrationView.ts](../functions/src/registrationView.ts) passes it on as a room type to the
+leader's page and the payment page. Seen on the leader's page, on the emulators.
+
+*Fix:* pass it on only when the event's `capacityMode` is `rooms`, as the registrations page
+does.
+
+### 40. Renaming a room type
+
+A registration remembers its room type by name. After a rename, the places taken under the old
+name are no longer counted, so the type looks free. Found by reading.
+
+*Fix:* give room types an id of their own. Until then, do not rename one that people have
+registered for.
 
 ## Engineering
 
 | # | Task | Size |
 | --- | --- | --- |
-| 9 | **Update Vite** to 7.3.8 in `frontend/` and 8.3.7 in `tests/rules/`. The versions in use have a critical flaw in the development server, and `make serve` opens that server to the local network. The published site is not affected | S |
-| 10 | **Run lint and tests before publishing.** [pages.yml](../.github/workflows/pages.yml) only builds. Add lint and the frontend and functions tests as a first step, then the rules suite, which needs JDK 21 and the emulators | S |
 | 11 | **Back up everything.** `make backup` covers `users`, `churches`, `beverageBatches` and `trabalhos`, without subcollections. Missing: events and registrations, members, donations, the Sacrament ledger, managers, catalogs, settings, consents and all the files in Storage. Consider Firestore's own scheduled backups | M |
 | 12 | **A repair script for the works' Daime movements**, like `recount-event-capacity.mjs`. A movement that failed to be written stays missing ([work-records.md](work-records.md#ledger-and-stock)) | M |
-| 13 | **Test the functions that move a registration forward** against the emulator, as `make test-mail-queue` does for the queue. Tasks 1 and 2 would have shown up | M |
 | 14 | **Recount places when an event's places change.** Today only the script does it | S |
 | 15 | **Delete replaced registration files.** Uploading a new document leaves the old one in Storage | S |
-| 16 | **Clear the other dependency alerts**: `websocket-driver` 0.8.3, `minimatch` 11.0.8, `glob` 14.0.6, `cross-spawn` 7.1.1, `fast-xml-parser` 5.12.1. Do not run a plain `npm audit fix` in `functions/` or `scripts/`: their versions are held by overrides | S |
+| 16 | **Clear the other dependency alerts**: `websocket-driver` 0.8.3, `minimatch` 11.0.8, `glob` 14.0.6, `cross-spawn` 7.1.1, `fast-xml-parser` 5.12.1, `react-router` 7.18.5, `postcss-selector-parser` 7.1.8, `semver` 7.8.6 and 6.3.2. Do not run a plain `npm audit fix` in `functions/` or `scripts/`: their versions are held by overrides | S |
 | 17 | **Remove dead code**: `BeveragePage.tsx`, the rules for `pessoas`, `hinarios`, `hinos`, `conceitos` and `beverageBatches`, the old-format branch in `reviewToken.ts` (its sunset was 2026-11-01), `migrate.js` with its three make targets, `retire-eg-collections.js`, and the `encontro-europeu` static route in `vite.config.ts` (it leads to the 404 page) | S |
 | 18 | **Stop tracking `frontend/vite.config.js`.** It is generated from `vite.config.ts` by the build, and Vite loads the `.js` first, so an edit to the `.ts` does nothing in `make serve` until the next build | S |
 | 19 | **Constants written twice.** Quota defaults, free places, notice recipients, the portal's name and the statuses that hold a place are repeated in the frontend, the functions and the rules. A test that compares them would be enough | M |

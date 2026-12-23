@@ -20,11 +20,13 @@ detalhes em [email-delivery.md](email-delivery.md#the-mail-queue). Nenhum client
 - kind, to: string[], subject, text
 - to: depois de uma entrega parcial, guarda so os destinatarios que ainda faltam
 - deliveries: `{ to, via: 'mailjet' | 'relay', at }[]` — por qual rota cada destinatario recebeu (desde 2026-12-11; ver [email-delivery.md](email-delivery.md#which-route-each-recipient-gets))
-- guard: condicao reavaliada antes de cada tentativa (`docField` path/field/oneOf, ou `emailUnverified` uid)
+- guard: condicao reavaliada antes de cada tentativa (`docField` path/field/oneOf, `emailUnverified` uid, ou
+  `leaderReview` path/address/answer: a inscricao ainda indica esse dirigente, que nao respondeu desde entao)
 - status: `pending` | `sent` | `cancelled` | `failed`; closedReason?
 - attempts, nextAttemptAt (so enquanto `pending`), expiresAt, lastError?, lastErrorAt?, sentAt?
 - createdAt, updatedAt
-- ids: `verification-{uid}` (um por conta), `{kind}-{eventId}` para gatilhos (idempotente), automatico nos demais
+- ids: `verification-{uid}` (um por conta), `leader-resend-{registrationId}` (um por inscricao),
+  `{kind}-{eventId}` para gatilhos (idempotente), automatico nos demais
 
 ### mailEvents (relatos de entrega do Mailjet — so Cloud Functions)
 Bounce, block, spam e unsub recebidos do Event API do Mailjet pela funcao `mailjetEvents`; detalhes em
@@ -249,8 +251,9 @@ Eventos com inscricao. O funcionamento (etapas, emails, vagas, calculo do valor)
 - capacityMode: `total` | `rooms`; totalSlots; rooms: [{ name, capacity, pricePerPlace?, mealsIncluded?, linenIncluded? }].
   Desde 2026-12-14 cada tipo de quarto tem preco por vaga e por noite (substitui `lodgingNightRate`, exigido pelo
   formulario) e diz se inclui alimentacao e roupa de cama: `mealsNightRate` so se cobra nos tipos sem alimentacao
-  (e de quem vem so as refeicoes), o extra de roupa de cama so se oferece nos tipos sem ela. Nomes unicos e
-  **sem "/"**: o nome e o id do documento em `capacity`
+  (e de quem vem so as refeicoes), o extra de roupa de cama so se oferece nos tipos sem ela. Nomes unicos,
+  **sem "/"** e com ate 120 caracteres (o formulario recusa os outros desde 2026-12-23): o nome e o id do documento
+  em `capacity`
 - cautionDepositRate (0..1, padrao 0.30): a caucao e mostrada na pagina e nao e gravada na inscricao
 - payment: { beneficiary, iban, swift, causale }
 - works: [{ id, label{pt,en,es,it}, dateTime, category?: `cura|official` }]
@@ -268,7 +271,7 @@ Uma inscricao. Fonte de verdade: `frontend/src/lib/eventRegistrations.ts`.
   country, church, centerLeader, centerLeaderEmail, isInitiated, isIcefluMember, isNovice,
   attendanceMode (`lodging` | `meals` | `spiritual`), checkIn?, checkOut?, selectedWorks: string[], needsExtraLinen,
   membership?: `iceflu-italia` | `iceflu-foreign` | `none` (eventos `byMembership`; `isIcefluMember` segue a resposta),
-  capacityBucket? (no modo `rooms`, o tipo de quarto; pode ser trocado enquanto `pending` desde 2026-12-19),
+  capacityBucket? (`total`, ou no modo `rooms` o tipo de quarto; pode ser trocado enquanto `pending` desde 2026-12-19),
   contribution: { nights, lodging, meals?, spiritualWorks, extras, total } (`meals` so no modo `rooms`; nos eventos
   por vagas totais a alimentacao fica dentro de `lodging`),
   identityDocument*/paymentProof*/consentDocument* (Name e Path; arquivos em `events/{eventId}/registrations/{id}/`)
@@ -278,8 +281,10 @@ Uma inscricao. Fonte de verdade: `frontend/src/lib/eventRegistrations.ts`.
 - Decisao do dirigente, so pelo servidor (`leaderRespond`): leaderApproval: `approved` | `approved-interview` |
   `approved-psychologist` (nao mais oferecida) | `rejected`; leaderApprovalRespondedAt; interview: { required:
   `none|standard|psychologist`, status?: `awaiting|approved|rejected`, resolvedAt?, resolvedBy? };
-  leaderComments: [{ text, at }]
-- leaderReviewBlocked?: `self-nominated`, leaderReviewBlockedAt?: a pessoa indicou o proprio email como dirigente
+  leaderComments: [{ text, at }]. O resultado da entrevista muda tambem leaderApproval, para `approved` ou `rejected`
+  (desde 2026-12-23)
+- leaderReviewBlocked?: `self-nominated`, leaderReviewBlockedAt?: a pessoa indicou o proprio email como dirigente e
+  nenhum link foi enviado. So pelo servidor; sai quando o endereco e corrigido ou um `eventadmin` confirma o envio
 - paymentApproval?: `approved` | `rejected`, paymentApprovalRespondedAt?: pelo servidor (`paymentRespond`) ou por um `eventadmin`
 
 ### events/{eventId}/capacity/{bucket}
