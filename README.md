@@ -71,13 +71,13 @@ npm run build       # tsc
 npm run test        # tsc && node --test
 ```
 
-`make test`, from the repo root, runs every suite, including the security rules and the mail
-queue on emulators. It needs JDK 21 or newer.
+`make test`, from the repo root, runs every suite, including the security rules and the Cloud
+Functions on emulators. It needs JDK 21 or newer.
 
 ## Deploy
 
-The frontend deploys to GitHub Pages via GitHub Actions on every push to `main`, **without
-running lint or tests**: run them first. It is served at
+The frontend deploys to GitHub Pages via GitHub Actions on every push to `main`, once lint and
+`make test` pass there. It is served at
 <https://portal.santodaime.it>, a custom domain set in the repository's Pages
 settings and pointed there by a CNAME (`portal` → `saoirineu.github.io`) in the
 santodaime.it cPanel Zone Editor; `saoirineu.github.io` redirects to it. Links in the

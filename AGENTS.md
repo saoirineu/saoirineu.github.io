@@ -23,7 +23,8 @@ Agents working here should optimize for small, verified changes and preserve use
 - `cd frontend && npm run lint` must stay clean; it runs with `--max-warnings 0`.
 - `cd functions && npm run test` builds the Cloud Functions and runs their unit tests.
 - `make test-rules` runs the security-rules suite on emulators (JDK 21 or newer). Run it for every change to `firestore.rules` or `storage.rules`.
-- `make test` runs every suite. CI does not: a push to `main` publishes the site after a build alone.
+- `make test-functions` runs the functions' unit tests, then the mail queue and an event registration from the form to the confirmation, on the Firestore emulator with email intercepted. Run it for every change to how an email or a registration moves forward.
+- `make test` runs every suite. A push to `main` runs lint and `make test` on GitHub, and publishes the site only if they pass.
 - `make firestore-rules` deploys Firestore rules.
 - `make storage-rules` deploys Firebase Storage rules.
 - `make firebase-rules` deploys both Firestore and Storage rules.
@@ -54,7 +55,7 @@ Agents working here should optimize for small, verified changes and preserve use
 - The Sacramento area (`sacramentStocks`, `sacramentItems`, `sacramentTransactions`, `SacramentPage.tsx`, `pages/sacrament/`) is written by the `custodian` role only: unlike everywhere else, admin and superadmin do not include it. `canEditSacrament()` in `lib/systemRole.ts` mirrors `isCustodian()` in `firestore.rules`; keep them in step.
 - Donations to ICEFLU Brazil (`icefluDonations`, `DonationsPage.tsx`, `pages/donations/`, `lib/donations.ts`) share that access model through `providers/useChurchRecordAccess.ts`. Their receipts live in Storage under `churches/{churchId}/donations/{donationId}/`, and the Storage rules refuse overwrites so a reviewed donation's proof cannot be swapped. Works and donations share a definitive lock (`finalizedAt`/`finalizedBy`): once set, managers can neither edit nor delete the record and only admins lift it; a donation's lock also emails the treasurer through `onDonationSentToTreasurer`. See [docs/iceflu-donations.md](docs/iceflu-donations.md).
 - Do not modify generated files unless they change as a result of a validated command.
-- Cloud Functions send email through two routes: Mailjet's HTTPS API, and the PHP relay installed on the santodaime.it cPanel (`scripts/portal-mail/`). santodaime.it mailboxes get the relay first, everyone else Mailjet first, and each falls back to the other (`functions/src/mailRouting.ts`). Updates to the relay are uploaded by hand through cPanel, and its shared secret must match in Secret Manager and the hosting config. Send mail only through `deliverOrQueue()` (the mail queue, with retries and guards). Read [docs/email-delivery.md](docs/email-delivery.md) before touching mail delivery or anything under `scripts/portal-mail/`. `make test-mail-queue` runs the queue against the Firestore emulator.
+- Cloud Functions send email through two routes: Mailjet's HTTPS API, and the PHP relay installed on the santodaime.it cPanel (`scripts/portal-mail/`). santodaime.it mailboxes get the relay first, everyone else Mailjet first, and each falls back to the other (`functions/src/mailRouting.ts`). Updates to the relay are uploaded by hand through cPanel, and its shared secret must match in Secret Manager and the hosting config. Send mail only through `deliverOrQueue()` (the mail queue, with retries and guards). Read [docs/email-delivery.md](docs/email-delivery.md) before touching mail delivery or anything under `scripts/portal-mail/`. `make test-functions` runs the queue against the Firestore emulator.
 - Use route-level lazy loading and domain splits before accepting bundle growth.
 
 ## Key Paths

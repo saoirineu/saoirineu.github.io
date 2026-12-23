@@ -7,7 +7,7 @@ the code and the live project (`sao-irineu`) on 2026-12-22.
 
 | What | How |
 | --- | --- |
-| Website | push to `main`. GitHub Actions builds `frontend/` and publishes it to <https://portal.santodaime.it>. It does **not** run lint or tests, so run them first |
+| Website | push to `main`. GitHub Actions runs lint and `make test`, builds `frontend/` and publishes it to <https://portal.santodaime.it>. If anything fails, the site stays as it was |
 | Firestore and Storage rules | `make firebase-rules`, after `make test-rules` |
 | Cloud Functions | `GOOGLE_CLOUD_QUOTA_PROJECT=sao-irineu make deploy-functions`. Without the variable the deploy can fail with a 429 from a quota shared with other projects |
 | Mail relay | by hand, through cPanel: [email-delivery.md](email-delivery.md#installing-or-updating-the-relay) |
@@ -34,6 +34,7 @@ tested alone is in the modules beside it. Triggers run in `europe-west1`, everyt
 | `onUserApprovalPending` | a member submits their profile | tells the notice recipients |
 | `onUserApprovalDecision` | a profile is approved or sent back | tells the member |
 | `onEventRegistration` | a registration is created | sends the leader the review link |
+| `onRegistrationLeaderChange` | the leader's address on a registration is corrected before anyone answered | sends the new address its own link |
 | `onRegistrationBothApproved` | leader and payment are both approved | approves the registration, tells the person |
 | `onRegistrationCapacityChange` | a registration changes | recounts the event's places |
 | `onWorkSacramentChange` | a work record changes | keeps its Daime movements in the ledger |
@@ -43,6 +44,7 @@ tested alone is in the modules beside it. Triggers run in `europe-west1`, everyt
 | `mailjetEvents` | Mailjet reports a problem | records it, resends if it can |
 | `leaderView`, `leaderRespond` | the leader's page | needs the emailed link |
 | `paymentView`, `paymentRespond` | the payment page | needs the emailed link |
+| `resendLeaderReviewCallable` | an event's registrations page | sends the leader the link again; needs `eventadmin`, `admin` or `superadmin` |
 | `sendVerificationEmailCallable` | someone confirms their address | sends the confirmation email |
 | `resendVerificationEmailCallable`, `listUnverifiedSignupsCallable`, `mailjetUsageCallable`, `mailDeliveryLogCallable` | `/admin/users` | needs `useradmin` or `superadmin` |
 | `deleteUserAccountCallable` | `/admin/users` | needs `superadmin`; cannot be undone |
@@ -69,15 +71,19 @@ already sent.
 
 | Command | What it runs | Needs |
 | --- | --- | --- |
-| `make test` | everything below | JDK 21 or newer |
+| `make test` | everything below except the last row | JDK 21 or newer |
 | `make test-rules` | security rules, on emulators | JDK 21 or newer |
-| `make test-mail-queue` | the mail queue, on an emulator | JDK 21 or newer |
-| `npm --prefix frontend test` | frontend helpers | |
-| `npm --prefix functions test` | functions helpers | |
-| `node --test scripts/members/*.test.mjs` | the member import; not part of `make test` | |
+| `make test-functions` | the functions: their helpers, then the mail queue and an event registration from the form to the confirmation, on an emulator | JDK 21 or newer |
+| `npm --prefix functions test` | the functions' helpers alone | |
+| `npm --prefix frontend test` | frontend helpers, with the placeholder settings in `frontend/.env.test` | |
+| `node --test scripts/members/*.test.mjs` | the member import; not part of `make test` | `npm --prefix scripts install` |
 
-None of them touches the live project. With an older JDK on the path, `tests/with-jdk21.sh`
-looks for a newer one.
+None of them touches the live project or sends email. With an older JDK on the path,
+`tests/with-jdk21.sh` looks for a newer one. The emulators use ports 8080 and 9199: if another
+project's emulators are running on the machine, they stop with "Port 8080 is not open".
+
+The publishing workflow ([pages.yml](../.github/workflows/pages.yml)) runs lint and `make test`
+with the version of the Firebase CLI written in it.
 
 ## Scripts
 

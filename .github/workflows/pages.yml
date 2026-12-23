@@ -15,6 +15,53 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Lint, and every suite of `make test`. Nothing is published unless they pass.
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      FIREBASE_TOOLS_VERSION: 15.37.0
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            functions/package-lock.json
+            tests/rules/package-lock.json
+
+      # The Firestore and Storage emulators need a JDK 21 or newer.
+      - name: Setup Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Cache the emulators
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/firebase/emulators
+          key: firebase-emulators-${{ env.FIREBASE_TOOLS_VERSION }}
+
+      - name: Install dependencies
+        run: |
+          npm install --global "firebase-tools@$FIREBASE_TOOLS_VERSION"
+          npm ci --prefix frontend
+          npm ci --prefix functions
+          npm ci --prefix tests/rules
+
+      - name: Lint
+        run: npm --prefix frontend run lint
+
+      - name: Tests
+        run: make test
+
   build:
     runs-on: ubuntu-latest
     defaults:
@@ -51,7 +98,7 @@ jobs:
           path: frontend/dist
 
   deploy:
-    needs: build
+    needs: [ test, build ]
     runs-on: ubuntu-latest
     environment:
       name: github-pages
