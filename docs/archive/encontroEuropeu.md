@@ -166,7 +166,7 @@ Depois do envio bem-sucedido, mostrar uma mensagem com pelo menos estas informac
 ## Parte 2 — generalizacao em eventos (planejado)
 
 Detalhe completo em [`events-eventadmin-design.md`](./events-eventadmin-design.md) e no schema
-em [`firestore-schema.md`](./firestore-schema.md) (secao "Parte 2"). Resumo:
+em [`firestore-schema.md`](../firestore-schema.md) (secao "Parte 2"). Resumo:
 
 - O Encontro Europeu deixa de ser uma pagina dedicada e vira a primeira instancia de uma
   colecao generica `events`, criavel por um novo papel `eventadmin` (slots/quartos, % de

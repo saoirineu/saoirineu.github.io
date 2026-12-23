@@ -5,6 +5,9 @@
 - `AGENTS.md`: instrucoes sempre ativas e canonicas para agentes neste workspace.
 - `docs/arquitetura-frontend.md`: detalhamento do frontend que deve ser referenciado, nao duplicado.
 - `docs/firestore-schema.md`: referencia de modelagem para alteracoes de dados e regras.
+- `docs/roadmap.md`: bugs conhecidos, trabalho tecnico e pedidos em aberto. Apague a tarefa quando estiver pronta.
+- `docs/operations.md`: publicacao, Cloud Functions, segredos e scripts.
+- `docs/events.md`, `docs/work-records.md`, `docs/iceflu-donations.md`, `docs/email-delivery.md`: como cada area funciona.
 
 ## Quando atualizar esses arquivos
 
@@ -46,6 +49,9 @@ Guardar estes proximos passos para fazer depois:
 - `cd frontend && npm run build`
 - `cd frontend && npm run test`
 - `cd frontend && npm run lint`
+- `cd functions && npm run test`
+- `make test-rules` (depois de qualquer mudanca nas regras)
+- `make test` (tudo; precisa do JDK 21)
 
 ## Observacao
 

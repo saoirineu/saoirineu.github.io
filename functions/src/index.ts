@@ -761,7 +761,7 @@ export const onRegistrationCapacityChange = onDocumentWritten(
 
 /**
  * Books the Daime a recorded work used as exit movements in the Sacrament ledger, one per
- * batch (a work can use up to three since 2026-12-11).
+ * batch (a work can use up to two since 2026-12-11).
  *
  * Church managers may record works but not write sacramentTransactions, which stay
  * custodian-only; the rules check at write time that each batch belongs to a stock

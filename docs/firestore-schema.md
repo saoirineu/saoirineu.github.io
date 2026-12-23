@@ -1,16 +1,16 @@
 # Firestore - Schema e Regras
 
-> Este documento mistura colecoes **implementadas** (com codigo em `frontend/src/lib/`) e
-> esbocos **planejados** (sem codigo ainda). Os nomes de colecao abaixo refletem o que o
-> codigo realmente usa; secoes sem backing de codigo estao marcadas como `(planejado — sem
-> codigo ainda)`. Fonte de verdade para campos: os tipos em `frontend/src/lib/`.
+> O que cada colecao guarda e quem escreve nela. Fonte de verdade para os campos: os tipos em
+> `frontend/src/lib/`; para o acesso: `firestore.rules`. Revisado com o codigo em 2026-12-22.
 >
-> **Implementadas:** `users`, `churches`, `beverageBatches`, `trabalhos`, `members`, `events`
-> (+ subcolecoes `registrations`/`capacity`), `users/{uid}/consents`, `sacramentItems`,
-> `sacramentStocks`, `sacramentTransactions`, `churchManagers`, `catalogs`, `icefluDonations`, `mailQueue`, `mailEvents`.
-> **Planejadas:** `pessoas`, `hinarios`, `hinos`, `conceitos`.
-> **Removidas:** `europeanGatheringRegistrations` e `europeanGatheringRooms` (cutover do Encontro
-> Europeu para `events/encontro-europeu-2026`; código e regras retirados — junho/2026).
+> **Em uso:** `users` (+ subcolecoes `consents` e `approvedSnapshots`), `members`, `churches`,
+> `churchManagers`, `trabalhos`, `icefluDonations`, `sacramentStocks`, `sacramentItems`,
+> `sacramentTransactions`, `events` (+ subcolecoes `registrations` e `capacity`), `catalogs`,
+> `settings`, `mailQueue`, `mailEvents`, `mailThrottle`.
+> **So com regras, sem codigo que as use:** `pessoas`, `hinarios`, `hinos`, `conceitos`,
+> `beverageBatches` (ver [Esbocos sem codigo](#esbocos-sem-codigo)).
+> **Removidas:** `europeanGatheringRegistrations` e `europeanGatheringRooms` (junho/2026). O Encontro
+> Europeu e hoje `events/encontro-europeu-2026`.
 
 ## Colecoes
 
@@ -35,11 +35,22 @@ Bounce, block, spam e unsub recebidos do Event API do Mailjet pela funcao `mailj
 - resent: null | `relay` | `failed`; resendError?; receivedAt
 - id: `{event}-{Message_GUID}` (um documento por relato, mesmo que o Mailjet repita o envio)
 
+### mailThrottle (limites de envio por pessoa — so Cloud Functions)
+Contadores de `consumeMailAllowance()` em `functions/src/index.ts`; os limites estao em
+[email-delivery.md](email-delivery.md#the-mail-queue). Nenhum cliente le ou escreve.
+- windowStart (ms), count, updatedAt
+- ids: `verify:{uid}`, `approval:{uid}`, `leader:{eventId}:{userId}`
+
+### settings/notifications
+Quem recebe o aviso de nova inscricao ICEFLU, alem dos dois enderecos fixos no codigo
+(`BASELINE_NOTIFY`). Editado em `/admin/users`; leitura e escrita: `useradmin` e `superadmin`.
+- recipientUserIds: string[] (contas), extraEmails: string[], updatedAt
+
 ### users (perfil do auth)
 - uid (igual ao auth)
-- systemRole: `user` | `useradmin` | `eventadmin` | `custodian` | `admin` | `superadmin` (campo legado/primario para compatibilidade). `eventadmin` (Parte 2, Fase 1 — entregue) cria/gerencia eventos; `admin`/`superadmin` o herdam. Ver `events-eventadmin-design.md` §1.
+- systemRole: `user` | `useradmin` | `eventadmin` | `custodian` | `admin` | `superadmin` (campo legado/primario para compatibilidade). `eventadmin` cria/gerencia eventos; `admin`/`superadmin` o herdam.
 - systemRoles: array de privilegios, ex.: `["useradmin", "custodian"]`; ausencia ou `["user"]` significa usuario comum
-- consentimentos (Parte 2, planejado): subcolecao `users/{uid}/consents/{id}` — ver secao "Parte 2" abaixo
+- adminNote: o que o `useradmin` pede para corrigir, enviado no email de `needs-info`
 - approvalStatus: `needs-profile` | `pending` | `approved` | `needs-info`
 - approvalSubmittedAt, approvalApprovedAt, approvalApprovedBy
 - displayName, email, email2, preferredCommunicationEmail (`login` | `secondary`), phone, mobile, avatarUrl
@@ -51,17 +62,28 @@ Bounce, block, spam e unsub recebidos do Event API do Mailjet pela funcao `mailj
 - legado: gender, genderSelfDescription ainda podem existir em documentos antigos, mas o formulario nao coleta mais esses campos e os remove no proximo salvamento do perfil.
 - createdAt, updatedAt
 
-### pessoas (planejado — sem codigo ainda)
-- nome, apelido?
-- papeis: string[] (taxonomia SKOS)
-- igrejaRef: ref(igrejas)?
-- bio, contatos
-- status: ativo/inativo
-- createdAt, updatedAt
+### users/{uid}/approvedSnapshots/{id}
+Copia do perfil no momento de cada aprovacao, criada por quem aprova e nunca alterada.
+- approvedAt, approvedBy, e os campos do perfil daquele dia (identidade, contato, residencia, igreja,
+  fardamento, documento de identidade)
+
+### users/{uid}/consents/{id} (consentimento informado)
+Um registro por formulario assinado, valido para qualquer evento. Fonte de verdade: `frontend/src/lib/consents.ts`.
+- status: `pending` | `approved` | `rejected`
+- uploadedAt, approvedAt?, approvedBy?, documentName, documentPath
+- eventId?: apesar do nome, guarda o id da **inscricao** com que o formulario foi enviado; e assim que a
+  aprovacao do dirigente encontra o consentimento
+- Validade: 12 meses depois do ultimo `approvedAt` (`CONSENT_VALIDITY_MONTHS`; exatamente 12 meses ainda vale)
+- Maioridade: o formulario (adultos ou menores) e escolhido pelo `birthDate` do perfil
+  (`consentFormVariant`, `CONSENT_MAJORITY_AGE = 18`); um consentimento enviado antes dos 18 anos
+  deixa de valer no 18º aniversario (`consentValidUntil`). Derivado, sem campo proprio
+- O dono cria `pending`; `useradmin`/`eventadmin` aprovam ou recusam. A aprovacao do dirigente carimba o
+  consentimento pelo servidor
+- O arquivo enviado com uma inscricao fica no Storage em `events/{eventId}/registrations/{id}/consentDocument-*`
 
 ### churches
-- nome
-- localizacao: { cidade, uf, pais?, coords? }
+- name
+- city?, state?, country?, lat?, lng?
 - category?: `iceflu` | `approaching` (em aproximacao a ICEFLU) | `other` (nao ICEFLU), desde 2026-12-11;
   decide a quota ICEFLU Brasil dos trabalhos. Igrejas gravadas antes nao tem o campo: a categoria vem da
   linhagem (vazia ou "ICEFLU" e `iceflu`, outra e `other`), em `churchCategory()` (`lib/icefluQuota.ts`) e
@@ -69,35 +91,7 @@ Bounce, block, spam e unsub recebidos do Event API do Mailjet pela funcao `mailj
 - linhagem? (campo `lineage`: "ICEFLU" para `iceflu`; o nome livre da outra linha para `other`; ausente para `approaching`)
 - leaderName?, leaderEmail?, churchEmail?
 - centros ICEFLU Italia catalogados no frontend e persistidos quando possivel: Casa Regina della Pace, Stella Azzurra, Casa Maria delle Rose, Luce di Misericordia, Estrela d'Oriente, Leone Bianco, Céu do Panda
-- responsaveis: ref[](pessoas)
-- contatos
-- createdAt, updatedAt
-
-### hinarios (planejado — sem codigo ainda)
-- titulo
-- autorRef: ref(pessoas)
-- descricao
-- temas: string[] (SKOS)
-- createdAt, updatedAt
-
-### hinos (planejado — sem codigo ainda)
-- titulo
-- hinarioRef: ref(hinarios)
-- autorRef: ref(pessoas)
-- tema: string[] (SKOS)
-- letra, fonte, midiUrl?
-- createdAt, updatedAt
-
-### beverageBatches
-- loteId (ex.: ano-localidade-seq)
-- ano, localidade
-- grau, concentracao
-- insumos: { rainhaVariedade, jagubeVariedade, agua? }
-- quantidade, recipiente, armazenamento, condicoesArmazenamento
-- responsaveis: ref[](pessoas)
-- destinoUso: ref[](igrejas) ou texto
-- analiseSensorial: { cor, viscosidade, gosto, cheiro }
-- analiseQuimica: { campos livres }
+- observations?
 - createdAt, updatedAt
 
 ### trabalhos (registros de trabalhos realizados)
@@ -194,10 +188,6 @@ Listas de opcoes editaveis por admins; leitura para usuarios verificados.
   `currentTransportRate` (rules). Um documento gravado antes de 2026-12-11 ({ sharePercent, memberRate,
   visitorRate }) conserva so a percentagem; as tarifas por categoria tomam os valores padrao ate o proximo salvamento.
 
-### conceitos (planejado — sem codigo ainda; opcional, espelho SKOS/OWL)
-- id (URI ou slug)
-- label, definition, scopeNote, broader, narrower, related
-
 ### sacramentStocks / sacramentItems / sacramentTransactions (Sacramento)
 Controle de estoque do Sacramento. Qualquer conta logada le; so quem tem o papel `custodian` escreve
 (cria, edita e exclui tudo, inclusive movimentos de outras pessoas). `admin`/`superadmin` sem `custodian`
@@ -251,115 +241,87 @@ senao `email-<hash>` ou `name-<hash>`.
 - proveniencia/merge: sources[] ({ file: `complete`|`importer`|`certificates`, code (id do registro na fonte), line (linha 1-based na planilha) }), needsReview (bool), reviewReasons (string[]), conflicts ({ campo: string[] }), superseeded ({ campo: string[] } com valores antigos rejeitados automaticamente ou na revisao manual), possibleDuplicateIds (string[]), reviewedBy?, reviewedAt?, createdAt, updatedAt
 - Precedencia de merge: `ELENCO COMPLETO SOCI CLOUD.xlsx` e a fonte principal — seus valores vencem e o importer (`ImporterAnagrafichePF compilato.xlsx`) so preenche campos ausentes; excecao e a data de iscrizione (`registrationDate`), na qual o importer tem precedencia. Valores distintos dentro da mesma fonte resolvem pelo registro mais recente; os descartados ficam em `superseeded[campo]`. Certificados ("Primo Lavoro") casam por email somente quando o nome do sujeito tambem confere (emails de familia sao compartilhados), depois por nome. Registros que compartilham email mas tem nomes claramente diferentes ficam separados e ligados via `possibleDuplicateIds`, com `reviewReasons` incluindo `family-email` para revisao manual na UI admin.
 
-### europeanGatheringRegistrations / europeanGatheringRooms (removidas)
-> **Retiradas (junho/2026).** O Encontro Europeu virou a primeira instância de `events`
-> (`events/encontro-europeu-2026` + subcoleções `registrations`/`capacity`). As coleções
-> bespoke `europeanGatheringRegistrations` e `europeanGatheringRooms`, a página admin dedicada,
-> o gatilho de e-mail e as regras correspondentes foram removidos. Inscrições e capacidade agora
-> vivem inteiramente sob `events/{eventId}`.
-
-## Indices compostos sugeridos
-- pessoas: papeis+status; igrejaRef+status
-- churches: localizacao.cidade+localizacao.uf
-- hinarios: autorRef; temas
-- hinos: hinarioRef; autorRef; tema+hinarioRef
-- beverageBatches: ano+localidade; grau+ano; responsaveis
-- trabalhos: churchId (igualdade simples, indice automatico; a ordenacao por data e feita no cliente)
-- events/{eventId}/registrations: status+submittedAt; attendanceMode+submittedAt
-- members: needsReview+fullName; memberStatus+fullName (listagem e filtros admin)
-
-## Regras (esboco)
-- Leitura: `allow read: if true;` (ou restrita a auth conforme politicas de privacidade).
-- Escrita geral: `allow create, update: if request.auth != null;` mais validacao de campos/tipos.
-- trabalhos: leitura/escrita por admins ou por gestores da igreja do registro (`managesChurch`); gestores so
-  gravam `pre-approved` (editar um registro revisado o devolve a `pre-approved`) e so excluem pre-aprovados;
-  o lote precisa pertencer a um estoque vinculado a igreja. Nao ha leitura publica (valores e uso de Daime).
-- beverageBatches: escrita apenas para responsaveis ou admins (claim).
-- users: cada uid edita apenas seu perfil; leitura publica opcional.
-- members: escrita apenas para admins; leitura para admins ou para o usuario autenticado cujo e-mail do token coincide com `email`/`email2` do documento (prefill do perfil; dados pessoais sensiveis).
-- `users.systemRole`/`users.systemRoles` deve ser alterado apenas por superadmin; `useradmin` aprova usuarios (`approvalStatus`) mas nao concede privilegios. `renato.fabbri@gmail.com` atua como bootstrap superadmin.
-- Storage (se usar): uploads apenas autenticados; path por uid ou por colecao; validar tipo/tamanho.
-
-## Notas de modelagem
-- Campos que referenciam taxonomias (papel, temas) devem usar labels/ids SKOS para alinhar UI/tooltips.
-- `trabalhos` segue a especificacao de 2026-09-10: data, luogo, tipo de trabalho, innario, participantes (total/membros ICEFLU, que eram fardados ate a reuniao de 2026-10-20), Daime (lote do estoque da igreja + quantidade), contributi raccolti e quota ICEFLU Brasile. A reuniao de 2026-10-20 acrescentou o custo da estrutura, as contribuicoes liquidas, a quota calculada (cotas em `catalogs/icefluQuota`) e o calendario oficial. As notas de 2026-12-11 fizeram as cotas dependerem da categoria da igreja (`churches.category`).
-- Perfil do usuario cobre fardado? (bool), data e quem fardou (ref), igreja de fardamento e vinculos.
-- Inscricoes de eventos vivem em `events/{eventId}/registrations` (anexos no Firebase Storage, path administrativo guardado); `events/{eventId}/capacity/{bucket}` eh o agregado publico de vagas.
-- Ha privilegios administrativos cumulativos no app: `useradmin` aprova usuarios, `custodian` gerencia Sacramento, `eventadmin` cria/gerencia eventos, `admin` visualiza dados operacionais (e herda `eventadmin`), enquanto `superadmin` tambem gerencia privilegios de usuarios.
-- Parte 1 (entregue) do encontro europeu: o formulario publico nao coleta mais `roomNumber`; mostra um agregado de "vagas de participacao" (soma de `europeanGatheringRooms`). A caucao (caution deposit) e derivada (30% do total) e exibida na UI, **nao** e armazenada em `contribution` (a regra de criacao fixa `contribution` em `{nights, lodging, spiritualWorks, extras, total}`). Trabalhos atuais: sex 25, sab 26, seg 28, qua 30 de setembro, 19:00.
-
-## Parte 2 — planejado (ver `events-eventadmin-design.md`)
-
-Ordem: `eventadmin` -> ledger de consentimento -> decisoes do dirigente -> eventos genericos.
-Fase 1 (`eventadmin`) **entregue**; o restante ainda **nao existe** (verdade de projeto a implementar).
-
-### Papel `eventadmin` (§1) — entregue
-- `SystemRole` privilegiado, paralelo a `useradmin`/`custodian`. Cria/gerencia eventos;
-  `admin`/`superadmin` herdam (`hasRequiredRole`/`isEventAdmin`).
-- Regras: `isEventAdmin() = isAdmin() || hasStoredRole('eventadmin')`; `eventadmin` consta nas
-  allow-lists `hasValidUserSystemRole`/`hasValidUserSystemRoles` (cap de tamanho = 6).
-- Atribuicao na UI admin de usuarios (somente superadmin altera privilegios).
-
-### `users/{uid}/consents/{id}` — ledger de consentimento informado (item A, §3) — Fase 2 entregue
-- status: `pending` | `approved` | `rejected`
-- uploadedAt, approvedAt?, approvedBy?, documentName, documentPath, eventId?
-- Regra de validade: consentimento e exigido na inscricao quando nao ha consentimento `approved`
-  ou o ultimo `approvedAt` tem mais de 12 meses (`consentRequired`, `CONSENT_VALIDITY_MONTHS = 12`;
-  exatamente 12 meses ainda vale). Anchor de envelhecimento: o `approvedAt` mais recente `approved`.
-- Maioridade: o formulario (adultos ou menores) e escolhido pelo `birthDate` do perfil
-  (`consentFormVariant`, `CONSENT_MAJORITY_AGE = 18`); um consentimento enviado antes dos 18 anos
-  deixa de valer no 18º aniversario (`consentValidUntil`). Derivado de `uploadedAt` + `birthDate`,
-  sem campo novo no documento.
-- Regras: dono cria `pending` (payload validado, `uploadedAt == request.time`); transicao para
-  `approved`/`rejected` apenas por `isUserAdmin()`/`isEventAdmin()` (o fluxo do dirigente da Fase 3
-  e server-side via callable). Leitura: dono/admin/eventadmin.
-- Storage: o arquivo do consentimento fica em `events/{eventId}/registrations/{id}/consentDocument-*`
-  (path da inscricao); o ledger apenas referencia esse `documentPath`/`documentName`.
-- Pendente da Fase 3: aprovacao terminal do dirigente carimba o consentimento como `approved`.
-  Ate la, `consentRequired` retorna `true` para todos (nenhum consentimento aprovado ainda).
-
-### `events/{eventId}` — eventos genericos (item C, §2) — Fase 4a: doc + regras entregues
-- **Doc id = slug** (Firestore garante unicidade). Lib `events.ts`: tipos, `slugify`,
-  `validateEventInput`, CRUD. Regras: `read` se `isEventAdmin()` ou `status=='published'`;
-  `write` se `isEventAdmin()`. Subcolecoes `registrations`/`capacity` ficam para a Fase 4c.
-- title: { pt, en, es, it }; slug; status: `draft|published|closed|archived`; kind: `single|multi`
-- capacityMode: `total|rooms`; totalSlots; rooms: [{ name, capacity, pricePerPlace?, mealsIncluded?, linenIncluded? }].
+### events/{eventId}
+Eventos com inscricao. O funcionamento (etapas, emails, vagas, calculo do valor) esta em
+[events.md](events.md). Fonte de verdade: `frontend/src/lib/events.ts`.
+- id do documento = slug (unico e fixo)
+- title: { pt, en, es, it }; slug; status: `draft` | `published` | `closed` | `archived`; kind: `single` | `multi`
+- capacityMode: `total` | `rooms`; totalSlots; rooms: [{ name, capacity, pricePerPlace?, mealsIncluded?, linenIncluded? }].
   Desde 2026-12-14 cada tipo de quarto tem preco por vaga e por noite (substitui `lodgingNightRate`, exigido pelo
   formulario) e diz se inclui alimentacao e roupa de cama: `mealsNightRate` so se cobra nos tipos sem alimentacao
-  (e de quem vem so as refeicoes), o extra de roupa de cama so se oferece nos tipos sem ela. Nomes unicos (cada
-  tipo e um bucket de `capacity`)
-- cautionDepositRate (0..1, default 0.30); payment: { beneficiary, iban, swift, causale }
-- works: [{ id, label{pt,en,es,it}, dateTime, category?: `cura|official` }]; pricing: { lodgingNightRate, mealsNightRate,
-  extraLinen, worksByCount: { anyone[], initiated[], iceflu[] }, worksMode?: `byCount|byMembership`,
-  membershipRates?: { italia: { cura, official }, foreign: { cura, official }, visitor } }. Com `byMembership`
-  (desde 2026-12-14, trabalhos da Stella Azzurra) cada trabalho escolhido custa a tarifa da sua `category` para o
-  vinculo declarado na inscricao; o visitante paga `visitor` por qualquer trabalho
-- checkInSuggested, checkOutSuggested, registrationOpensAt, registrationClosesAt; createdBy
-- Subcolecoes (Fase 4c.2 — regras + CRUD entregues; falta o renderer 4c.3):
-  - `events/{eventId}/registrations/{regId}`: mesmos campos de `europeanGatheringRegistrations`
-    hoje + `eventId` + `capacityBucket` (no modo `rooms`, o tipo de quarto escolhido; o dono pode troca-lo
-    enquanto `pending` desde 2026-12-19) + `membership?`: `iceflu-italia|iceflu-foreign|none` (eventos `byMembership`;
-    `isIcefluMember` segue a resposta). `contribution.meals?` (so no modo `rooms`): a alimentacao, que nos eventos
-    por vagas totais continua dentro de `lodging`. Regra: dono enquanto `pending` + eventadmin.
-  - `events/{eventId}/capacity/{bucket}`: espelha `europeanGatheringRooms`
-    (`capacity/reserved/available/updatedAt`); `capacityMode:'total'` usa bucket `total`, `rooms`
-    usa um bucket por quarto. Leitura publica; escrita com invariante (ver hardening em
-    `events-eventadmin-design.md` §7.3).
-- Regras: `events/{id}` read se `published` ou `isEventAdmin()`, write se `isEventAdmin()`;
-  registrations como hoje (dono cria/edita enquanto `pending`, admin gerencia); capacity
-  transacional validado contra o doc do evento.
-- Migracao (strangler): `events/encontro-europeu-2026` seedado das constantes atuais; pagina
-  EG migra por ultimo. Encontro Europeu vira a primeira instancia de `events`.
+  (e de quem vem so as refeicoes), o extra de roupa de cama so se oferece nos tipos sem ela. Nomes unicos e
+  **sem "/"**: o nome e o id do documento em `capacity`
+- cautionDepositRate (0..1, padrao 0.30): a caucao e mostrada na pagina e nao e gravada na inscricao
+- payment: { beneficiary, iban, swift, causale }
+- works: [{ id, label{pt,en,es,it}, dateTime, category?: `cura|official` }]
+- pricing: { lodgingNightRate, mealsNightRate, extraLinen, worksByCount: { anyone[], initiated[], iceflu[] },
+  worksMode?: `byCount|byMembership`, membershipRates?: { italia: { cura, official }, foreign: { cura, official },
+  visitor } }. Com `byMembership` (desde 2026-12-14, trabalhos da Stella Azzurra) cada trabalho escolhido custa a
+  tarifa da sua `category` para o vinculo declarado na inscricao; o visitante paga `visitor` por qualquer trabalho
+- resources?: { programUrl?, directionsUrl? }, cada um um link por lingua
+- consentPolicy?: `standard` (padrao) | `noviceOnly`: quem precisa enviar o consentimento assinado
+- checkInSuggested?, checkOutSuggested?; createdBy, createdAt, updatedAt
 
-### Decisao do dirigente em duas fases (item B, §4) — Fase 3 entregue
-- `leaderApproval`: `approved` | `approved-interview` | `approved-psychologist` | `rejected`
-  (as duas de entrevista nao sao terminais).
-- `interview` (no doc da inscricao): { required: `none|standard|psychologist`,
-  status: `awaiting|approved|rejected`, resolvedAt?, resolvedBy? }. Gravado server-side pela
-  callable `leaderRespond` (Admin SDK — sem regra de cliente nova).
-- Fase 2: a igreja de referencia envia `interviewOutcome` (`approved|rejected`) na mesma pagina
-  tokenizada quando `interview.status == 'awaiting'`. O `eventadmin` ve o badge
-  "Aguardando entrevista/psicólogo" no admin.
-- Aprovacao terminal (direta `approved` ou fase 2 `approved`) carimba o consentimento do usuario
-  (`users/{uid}/consents` com `eventId == registrationId`) como `approved` — fecha o
-  comportamento interino da Fase 2.
+### events/{eventId}/registrations/{id}
+Uma inscricao. Fonte de verdade: `frontend/src/lib/eventRegistrations.ts`.
+- Escritos por quem se inscreve, enquanto `pending`: locale, firstName, lastName, email?, phone?, phoneCountryCode?,
+  country, church, centerLeader, centerLeaderEmail, isInitiated, isIcefluMember, isNovice,
+  attendanceMode (`lodging` | `meals` | `spiritual`), checkIn?, checkOut?, selectedWorks: string[], needsExtraLinen,
+  membership?: `iceflu-italia` | `iceflu-foreign` | `none` (eventos `byMembership`; `isIcefluMember` segue a resposta),
+  capacityBucket? (no modo `rooms`, o tipo de quarto; pode ser trocado enquanto `pending` desde 2026-12-19),
+  contribution: { nights, lodging, meals?, spiritualWorks, extras, total } (`meals` so no modo `rooms`; nos eventos
+  por vagas totais a alimentacao fica dentro de `lodging`),
+  identityDocument*/paymentProof*/consentDocument* (Name e Path; arquivos em `events/{eventId}/registrations/{id}/`)
+- userId, eventId, submittedAt: fixos
+- status: `pending` | `approved` | `under-review` | `payment-overdue` | `rejected` | `archived`.
+  `pending`, `under-review` e `approved` ocupam vaga
+- Decisao do dirigente, so pelo servidor (`leaderRespond`): leaderApproval: `approved` | `approved-interview` |
+  `approved-psychologist` (nao mais oferecida) | `rejected`; leaderApprovalRespondedAt; interview: { required:
+  `none|standard|psychologist`, status?: `awaiting|approved|rejected`, resolvedAt?, resolvedBy? };
+  leaderComments: [{ text, at }]
+- leaderReviewBlocked?: `self-nominated`, leaderReviewBlockedAt?: a pessoa indicou o proprio email como dirigente
+- paymentApproval?: `approved` | `rejected`, paymentApprovalRespondedAt?: pelo servidor (`paymentRespond`) ou por um `eventadmin`
+
+### events/{eventId}/capacity/{bucket}
+Vagas por contador: `total`, ou um por tipo de quarto. Mantidos pela Cloud Function
+`onRegistrationCapacityChange`; quem se inscreve so le.
+- capacity, reserved, available, updatedAt
+
+## Indices compostos
+Nenhum. As consultas usam um campo por vez (indice automatico) e a pagina ordena o resultado; por isso
+`firebase.json` nao declara indices. A excecao e a fila de email, que filtra e ordena pelo mesmo `nextAttemptAt`.
+
+## Regras
+A verdade esta em `firestore.rules` e `storage.rules`, cobertas por [tests/rules](../tests/rules/README.md).
+Principios:
+- O que nao tem regra propria e recusado.
+- "Logado" quer dizer com email confirmado (`isSignedIn()`).
+- Os papeis vem de `users/{uid}`. So `superadmin` os muda; nenhum endereco de email da privilegios.
+- `useradmin` nao vem com `admin`. `custodian` nao vem com nenhum outro papel.
+
+| Colecao | Quem escreve | Quem le |
+| --- | --- | --- |
+| `users` | o dono (sem papeis nem aprovacao); `useradmin` aprova; `superadmin` muda papeis | o dono, `useradmin`, `admin` |
+| `approvedSnapshots` | `useradmin` cria; ninguem altera | o dono, `useradmin` |
+| `consents` | o dono cria; `useradmin` e `eventadmin` decidem | o dono, `useradmin`, `eventadmin` |
+| `members` | `admin` | `admin`, e cada pessoa o registro com o seu email |
+| `churches` | qualquer conta logada cria; `admin` edita e exclui | ver as regras |
+| `churchManagers` | `admin` | `admin` e a propria conta |
+| `trabalhos`, `icefluDonations` | gestores da igreja e `admin`; ver [work-records.md](work-records.md#permissions) e [iceflu-donations.md](iceflu-donations.md#permissions) | os mesmos |
+| `sacrament*` | so `custodian`; os movimentos `work-*`, so o servidor | contas logadas |
+| `events` | `eventadmin` | todos, se `published`; `eventadmin`, sempre |
+| `registrations` | o dono enquanto `pending`; `eventadmin` | o dono, `eventadmin` |
+| `catalogs` | `admin` | contas logadas |
+| `settings` | `useradmin` | `useradmin` |
+| `mailQueue`, `mailEvents`, `mailThrottle` | so o servidor | so o servidor |
+
+Uma escrita pode avaliar no maximo 1000 expressoes. Os trabalhos chegam perto desse limite: ver
+[work-records.md](work-records.md), decisao 19, antes de acrescentar uma verificacao.
+
+## Esbocos sem codigo
+Da primeira ideia do projeto. As regras existem, mas nenhuma pagina le ou grava estas colecoes
+(remove-las e a tarefa 17 do [roadmap](roadmap.md)).
+- `pessoas`: nome, apelido?, papeis (SKOS), igreja, bio, contatos, status
+- `hinarios`: titulo, autor, descricao, temas; `hinos`: titulo, hinario, autor, tema, letra, fonte, midiUrl?
+- `conceitos`: label, definition, scopeNote, broader, narrower, related
+- `beverageBatches`: o antigo registro de lotes de bebida, substituido por `sacramentItems`

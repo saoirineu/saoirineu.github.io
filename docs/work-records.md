@@ -1,11 +1,11 @@
 # Work records ("lavori fatti")
 
-Status (2026-12-11): item 2 of the [2026-09-10 meeting](reunioes/2026-09-10) was deployed on
-2026-09-16, the contributions and calendar changes from the
-[2026-10-20 meeting](reunioes/2026-10-20) on 2026-11-08, and the revised quota of the
-December 2026 notes (below) replaces the venue cost and net contributions. Since 2026-12-11 a
-manager acts for a single church and consults its stocks on the Sacramento page. Item 3 (donations) is documented in [iceflu-donations.md](iceflu-donations.md); the
-remaining items are listed under [Not implemented](#not-implemented).
+Status (2026-12-22): **live.** First deployed on 2026-09-16 (item 2 of the 2026-09-10 meeting),
+with later changes from the 2026-10-20 meeting (on 2026-11-08) and the December 2026 notes (the
+last on 2026-12-19). The decisions below are in the order they were taken, and a later one can
+replace an earlier one: for the quota, read decisions 15 and 24. Item 3 (donations) is documented
+in [iceflu-donations.md](iceflu-donations.md); what is still open is under
+[Not implemented](#not-implemented). The meeting notes themselves are not in this repository.
 
 Churches record the spiritual works they have already held: date, work type, participants,
 the Daime used and the contributions collected. The portal works out the share owed to ICEFLU
@@ -32,14 +32,14 @@ behaviour, design decisions, and limits.
 | totale partecipanti | `attendees.total` | whole number |
 | totale fardati → membri ICEFLU | `attendees.initiated` | whole number, ≤ total; relabelled, see below |
 | totale bianchi → visitatori (calcolato) | — | shown as total − membri ICEFLU, **not stored** |
-| daime usato (collegato allo stock) | `sacraments[].stockId`, `sacraments[].itemId` | one or two batches, each from a stock linked to the church; at least one required (decision 19) |
+| daime usato (collegato allo stock) | `sacraments[].stockId`, `sacraments[].itemId` | one or two batches, each from a stock linked to the church (decision 19); required, unless the Sacrament came from elsewhere (decision 22) |
 | quantità di daime | `sacraments[].quantity`, `sacraments[].unit` | per batch: litres, or kg for gel batches |
 | totale contributi raccolti | `contributions.collected` | EUR |
 | quota per ICEFLU Brasile (incluso feitio) | — | entered by hand until the 2026-10-20 changes; now worked out (below) |
 
 Every field the spec does not mark optional is required in the form.
 
-The [2026-10-20 meeting](reunioes/2026-10-20) renamed the two counts *Membri ICEFLU* and
+The 2026-10-20 meeting renamed the two counts *Membri ICEFLU* and
 *Visitatori* in every language (the notes write *visitanti*). Only the labels changed: the field
 is still `attendees.initiated`, and the arithmetic and the rules are the same. Records saved
 before the change were not migrated, so their count is of fardati.
@@ -65,13 +65,16 @@ The venue cost and net contributions were removed by the December 2026 notes:
 > indicano i membri che versano la mensalità e che le chiese in avvicinamento indicano nello
 > stesso campo il numero dei fardati.
 
+The rates in this table are the first ones. Since 2026-12-11 they depend on the church's category
+(decision 15), and since 2026-12-19 free places come off the minimum (decision 24).
+
 | Spec | Field | Notes |
 | --- | --- | --- |
 | contributi raccolti | `contributions.collected` | EUR, required (0 if none); the only contribution figure |
 | quota per ICEFLU Brasile (percentuale) | `catalogs/icefluQuota.sharePercent` | 50 until an admin changes it; each record keeps a copy in `icefluQuota` |
 | quota per ICEFLU Brasile (in Euro) | — | collected × percentage, **not stored** |
-| quota minima per membro ICEFLU | `catalogs/icefluQuota.memberRate` | €20 until an admin changes it; copied like the percentage |
-| quota minima per visitatore | `catalogs/icefluQuota.visitorRate` | €25 until an admin changes it; copied like the percentage |
+| quota minima per membro ICEFLU | `memberRate`, only in records saved before 2026-12-11 | €20; now one rate per category |
+| quota minima per visitatore | `visitorRate`, only in records saved before 2026-12-11 | €25; now one rate per category |
 | quota minima | — | official calendar: members × €20 + visitors × €25; outside it: all participants × €25; **not stored** |
 | calendario ufficiale / fuori | `officialCalendar` | copied from the work type's group when the record is saved |
 | nota accanto a «Membri ICEFLU» | — | under the field: ICEFLU churches count members paying the mensalidade, churches in the process of joining count their fardados |
@@ -286,7 +289,7 @@ enforce, for any writer:
   reviewed record.
 
 The rules suite in [tests/rules/firestore.test.ts](../tests/rules/firestore.test.ts)
-("work records are church-scoped", 52 tests) encodes all of the above. The outside-Sacrament and
+("work records are church-scoped") encodes all of the above. The outside-Sacrament and
 approval checks added on 2026-12-19 still fit the expression budget (decision 19): the guard
 passes for every role, also when approving or correcting a record with two batches. The
 remaining headroom was not measured again.
@@ -351,13 +354,12 @@ buttons, since the next save of the record would overwrite any change made there
 3. On the Sacrament page, open *Modifica scorta* on each stock and tick the churches it
    serves (several are allowed), and make sure it holds batches. Tick the same church entry
    used for the managers in step 4: the registry has churches with the same name, told apart
-   by the city/country shown next to them. As of 2026-09-16 no stock is linked and the *Italia* stock has no batches, so
-   **nobody can save a record until this is done** (the Daime field is required).
+   by the city/country shown next to them. Until a church has a linked stock with a batch, its
+   managers can only record works with *Sacramento di altra provenienza* (decision 22).
 4. In *Lavori → Gestori delle chiese*, link the managers' accounts.
 5. In *Lavori → Tipi di lavoro*, have ICEFLU Italia correct the draft and press save. Until
    the list is saved the app uses the built-in draft and shows a notice saying so.
-6. Optionally delete the two leftover prototype records ("Aniversário do Walter"); only admins
-   see them.
+6. Optionally delete the two leftover prototype records; only admins see them.
 
 For the 2026-10-20 changes, deploy the rules (`make firestore-rules`) and the frontend together:
 the new form writes fields the old rules refuse, and the old form writes the hand-entered quota
@@ -393,10 +395,10 @@ on the old page. Nothing needs migrating.
   [lib/workTypes.ts](../frontend/src/lib/workTypes.ts) is a first draft (Concentração, Santa
   Missa, Reis, São Sebastião, São José, June feasts, Passagem and Aniversário do Mestre,
   Padrinho Sebastião, Finados, Conceição, Natal, Ano Novo). Dates and entries need review.
-- **The ICEFLU Brazil quota is worked out, not reconciled.** Nothing compares what the works owe
-  with the donations actually sent, which are recorded separately
-  ([iceflu-donations.md](iceflu-donations.md)). Feitio is no longer mentioned; whether the share
-  covers it is not modelled.
+- **What is still owed is shown on the Donations page, not here.** It compares the works of this
+  year and the last with the donations that name that year
+  ([iceflu-donations.md](iceflu-donations.md), decision 9). Works recorded before 2026-12-11 are
+  left out.
 - **A record's rates cannot be corrected.** It keeps the rates it was created with; if those were
   wrong, the record has to be deleted and entered again.
 - **Money is always EUR**; there is no currency field.
@@ -405,19 +407,20 @@ on the old page. Nothing needs migrating.
   discussed in earlier meetings, not in this spec), and fardati since the 2026-10-20 relabel.
 - **Records are independent of `events`**: a work held during the European Gathering is not
   linked to the event or its registrations.
-- **No export or report page.** Totals exist only on screen; there is no CSV/PDF, and no
+- **No report page.** The Excel export (decision 25) gives one row per record; there is no
   per-church or per-year report beyond the list filters.
 - **Every record is loaded at once** (no pagination). Fine at the current volume.
 
 ### Ledger and stock
 
-- **Daime is required.** A church with no linked stock cannot record anything, and a work that
-  used Daime which is not in the ledger cannot be recorded.
+- **A work takes its Daime either from the stocks or from elsewhere, not both.** With
+  *Sacramento di altra provenienza* (decision 22) nothing is deducted, the amount used is not
+  recorded, and no contributions or quota are either.
 - **Balance is a warning, not a limit.** Rules cannot check stock levels, so a record can
   drive a batch negative.
 - **The deduction is eventually consistent and not self-healing.** The movement appears a
   moment after the save, so a balance shown right after saving can be stale. The function has
-  no retry and there is no repair script (unlike `scripts/recount-event-capacity.mjs` for
+  no retry and there is no repair script (task 12 in [roadmap.md](roadmap.md); unlike `scripts/recount-event-capacity.mjs` for
   event capacity). If the function fails, or was not deployed when a record was saved, the
   movement stays missing. Saving the record again without changes does not fix it; changing
   and restoring the quantity does.
@@ -432,7 +435,8 @@ on the old page. Nothing needs migrating.
 
 ### Review and audit
 
-- **No notifications.** Nobody is emailed when a record is created, edited or reviewed; item 4
+- **No notifications.** Nobody is emailed when a record is created, edited, reviewed or approved
+  definitively; item 4
   (verification by `iceflu@santodaime.it`) is not implemented.
 - **No review comments or "needs changes" state** — only `pre-approved` and `reviewed`.
 - **No edit history.** Only the last editor and time are kept. When a manager edits a reviewed
@@ -458,15 +462,14 @@ on the old page. Nothing needs migrating.
 
 - **The two prototype records cannot be edited** in the new form (they have no church); admins
   can only delete them.
-- **The dev-only Churches page** now counts works per church by `churchId`; the "works as
-  venue" count was removed, and non-admins see zero works there because records are no longer
-  public.
+- **The Churches page** (admins only) counts works per church by `churchId`; the "works as venue"
+  count was removed.
 - **The nav bar reads `churchManagers/{uid}`** for every signed-in account to decide whether to
   show the link (a single small document, cached by React Query).
 
 ### Testing
 
-- Covered: rules (52 emulator tests), the ledger derivation (12), form helpers, the ICEFLU quota,
+- Covered: the rules, on the emulator; the ledger derivation, form helpers, the ICEFLU quota,
   the work-type catalogue, the export rows and the spreadsheet writer.
 - Not covered: React components, the Cloud Function against a real Firestore, and an
   end-to-end run against Firebase. The UI was checked visually at desktop and phone widths with
@@ -474,7 +477,7 @@ on the old page. Nothing needs migrating.
 
 ## Not implemented
 
-From the [2026-09-10 meeting](reunioes/2026-09-10), still open:
+From the 2026-09-10 meeting, still open (tasks 22 to 25 in [roadmap.md](roadmap.md)):
 
 | Item | What | Relation to this work |
 | --- | --- | --- |

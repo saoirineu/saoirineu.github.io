@@ -1,5 +1,8 @@
 # Pods de IA
 
+> **Plano inicial, nao e a pratica atual (2026-12-22).** O trabalho nao se divide em pods, e as pastas `ontologia/`,
+> `vocabularios/` e `data/` so tem os seus README. Para trabalhar no repositorio, leia [AGENTS.md](../AGENTS.md).
+
 Este documento descreve como organizar o trabalho dos agentes de IA em pods independentes para manter este repositório seguro, simples e escalável.
 
 ## Princípios Transversais

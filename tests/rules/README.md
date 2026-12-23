@@ -26,8 +26,8 @@ Each test name carries a tag:
   `.fails`. The suite stays green and the debt stays visible.
 
 ```
-make test-rules     # 127 tests, all passing
-make test           # + mail queue (13) + frontend (169) + functions (64)
+make test-rules     # 183 tests on 2026-12-22, all passing
+make test           # + mail queue (15) + frontend (302) + functions (118)
 ```
 
 A red run means a real regression, so treat it as one.
@@ -40,8 +40,8 @@ server-side, so every tagged test is now a plain regression guard.
 | file | covers |
 | --- | --- |
 | `helpers.ts` | emulator setup, fixture identities, a valid registration payload |
-| `firestore.test.ts` | `users`, `members`, `settings`, events, registrations, consents, default-deny |
-| `storage.test.ts` | registration documents, profile documents, public `docs/`, default-deny |
+| `firestore.test.ts` | `users`, `members`, `settings`, events, registrations, consents, work records, donations, church managers, categories and quotas, the Sacrament ledger and its transfers, the mail queue, default-deny |
+| `storage.test.ts` | registration documents, profile documents, donation receipts, public `docs/`, default-deny |
 
 Identities are seeded per test (`beforeEach` clears and reseeds), so tests are
 order-independent. Two of them matter more than they look:

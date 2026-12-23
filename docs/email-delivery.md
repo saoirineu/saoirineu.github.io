@@ -110,9 +110,10 @@ reads `mailQueue` and `mailEvents`, which are both closed to clients.
   from the account's renewal date, so the panel shows the last 30 days, which
   never count less than Mailjet's own month.
 - Any refusal from Mailjet sends that attempt to the other route, but a message
-  that Mailjet accepts and then holds is not retried elsewhere. Nobody has
-  checked yet whether Mailjet refuses or holds messages once the allowance is
-  used up, so act on the "Close to the limit" badge before it gets there.
+  that Mailjet accepts and then holds is not retried elsewhere. Mailjet's page
+  says the free plan can hold mail beyond the daily allowance
+  ([Failure modes](#failure-modes)); we have not seen it happen, so act on the
+  "Close to the limit" badge before it gets there.
 
 ## Mailjet's delivery reports
 
@@ -283,6 +284,34 @@ later retry may send it again. A rare duplicate is preferred to a lost email.
 
 The queue is closed to every client in the rules: queued emails contain confirmation
 and review links.
+
+### What is sent
+
+`kind` in the queue, the logs and the admin panel:
+
+| Kind | To |
+| --- | --- |
+| `verification` | someone who signed up |
+| `approval-pending` | the notice recipients: two fixed addresses, plus those chosen in `/admin/users` |
+| `user-approved`, `user-needs-info` | the member |
+| `leader-review` | the leader named in an event registration |
+| `leader-self-nominated` | the notice recipients |
+| `applicant-outcome`, `registration-approved` | the person registered |
+| `payment-review` | the administration address |
+| `transfer-confirmation` | the leader, or the church, that receives a European transfer |
+| `treasurer-approval` | the treasurer |
+
+### Allowances per person
+
+`consumeMailAllowance()` limits what one account can make the portal send, because the
+relay takes at most 120 messages an hour for the whole domain. Counters are in
+`mailThrottle`. Past the limit nothing is queued.
+
+| What | Limit |
+| --- | --- |
+| Confirmation emails, the admin's resend included | 6 an hour per account |
+| Notices of a submitted profile | 5 a day per account |
+| Requests to a leader | 5 a day per account and event |
 
 ### Account confirmation
 

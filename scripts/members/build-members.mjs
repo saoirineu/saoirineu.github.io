@@ -25,7 +25,7 @@
  * members share addresses — then by name; unmatched ones become
  * certificate-only members.
  *
- * Outputs (committed, reviewable artifacts):
+ * Outputs (personal data: gitignored, never commit them):
  *   - data/members/members.normalized.json
  *   - data/members/members.report.md
  *

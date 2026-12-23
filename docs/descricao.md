@@ -1,5 +1,9 @@
 # Descrição do site (PT-BR)
 
+> **Visão original do projeto, guardada como referência (2026-12-22).** O portal de hoje cuida da associação, das igrejas, dos
+> eventos, dos trabalhos, das doações e do Sacramento: ver o [README](../README.md). A sistematização em OWL e SKOS
+> descrita aqui não foi feita.
+
 Este é um site em Português.
 
 Disponibiliza toda sistematização

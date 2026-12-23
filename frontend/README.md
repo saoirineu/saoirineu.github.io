@@ -3,11 +3,11 @@
 SPA 100% client-side (GitHub Pages), usando React + Vite + TypeScript, Firebase Auth (Google / Email) e Firestore. Estilização com Tailwind.
 
 ## Requisitos
-- Node 18+ e npm.
-- Projeto Firebase configurado (Auth e Firestore habilitados). Storage opcional para anexos.
+- Node 22 e npm (a versao usada na publicacao).
+- Projeto Firebase configurado, com Auth, Firestore, Storage e as Cloud Functions de `functions/`.
 
 ## Configuração
-1) Crie `.env.local` com base em `.env.example` (valores do Firebase e `VITE_BASE_PATH` para o caminho do GitHub Pages).
+1) Crie `.env.local` com base em `.env.example` (valores do Firebase; `VITE_BASE_PATH` fica `/`, porque o portal tem dominio proprio).
 2) Instale dependências:
 	- `npm install`
 
@@ -29,15 +29,13 @@ Esses valores `VITE_*` entram no bundle estático do navegador; trate-os como co
 - `npm run build` – build de produção (inclui `tsc -b`).
 - `npm run preview` – pré-visualização do build.
 - `npm run lint` – checagem eslint.
+- `npm run test` – testes dos modulos auxiliares (Vitest).
 
 ## Estrutura
 - `src/` – app React (routes, pages, providers, lib/firebase, estilos Tailwind).
 - `public/` – ícones e arquivos estáticos.
 - `vite.config.ts` – base ajustável para GitHub Pages e rotas estáticas.
 
-## Próximos passos
-- Modelar coleções Firestore (pessoas, igrejas, hinarios, hinos, bebida/lotes) e regras de segurança.
-- Implementar consultas paginadas e buscas com React Query + Firestore.
-- Adicionar views de taxonomia SKOS e trilhas conceito → exemplos → fontes.
-- acrescenter email/telefone de contato?
-- qual o IBAN e causale?
+## Mais
+- Estrutura, páginas e convenções: [docs/arquitetura-frontend.md](../docs/arquitetura-frontend.md).
+- O que falta fazer: [docs/roadmap.md](../docs/roadmap.md).

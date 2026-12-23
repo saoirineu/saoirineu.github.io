@@ -2,7 +2,7 @@
 
 ## Visao geral
 
-O frontend fica em `frontend/` e usa React 18, Vite, TypeScript, React Router, TanStack Query, Firebase Auth, Firestore e Tailwind CSS. A aplicacao e uma SPA com suporte a PWA e cache offline de assets.
+O frontend fica em `frontend/` e usa React 18, Vite, TypeScript, React Router, TanStack Query, Firebase Auth, Firestore e Tailwind CSS. A aplicacao e uma SPA publicada no GitHub Pages. Nao e mais uma PWA: `main.tsx` ainda remove os service workers e caches deixados pela versao antiga nos navegadores.
 
 ## Entradas principais
 
@@ -10,12 +10,34 @@ O frontend fica em `frontend/` e usa React 18, Vite, TypeScript, React Router, T
 - `frontend/src/App.tsx`: define o shell da aplicacao e as rotas.
 - `frontend/src/providers/AuthProvider.tsx`: centraliza sessao e autenticacao.
 
+## Paginas e quem as abre
+
+| Rota | Pagina | Quem |
+| --- | --- | --- |
+| `/login` | `LoginPage` | todos |
+| `/leader-review/:id`, `/payment-review/:id` | `LeaderReviewPage`, `PaymentReviewPage` | quem tem o link enviado por email |
+| `/` | `DashboardPage` | contas logadas |
+| `/profile` | `ProfilePage` | contas logadas |
+| `/events/:slug` | `EventRegistrationPage` | contas logadas; inscreve-se quem tem o perfil ICEFLU aprovado |
+| `/works`, `/donations` | `WorksPage`, `DonationsPage` | gestores de igreja e `admin` |
+| `/sacrament` | `SacramentPage` | `custodian` (edita), `admin` e gestores (so leitura) |
+| `/admin/members`, `/churches` | `MembersPage`, `ChurchesPage` | `admin` |
+| `/admin/events`, `/admin/events/:slug/registrations` | `EventsAdminPage`, `EventRegistrationsAdminPage` | `eventadmin` |
+| `/admin/users`, `/admin/registrations` | `AdminUsersPage`, `MembershipReviewPage` | `useradmin` |
+| `/people`, `/hymnals` | prototipos | `superadmin` com o modo Dev ligado |
+
+`superadmin` abre tudo; `admin` inclui `eventadmin`, mas nao `useradmin`. `/works`, `/donations` e `/sacrament`
+abrem para qualquer conta e explicam a quem nao tem acesso para quem sao; as outras paginas restritas passam
+por `RoleGate`. Isso so organiza a interface: quem protege os dados sao as regras do Firestore e do Storage.
+
 ## Responsabilidades por pasta
 
 - `frontend/src/pages/`: telas de rota.
 - `frontend/src/components/`: componentes reutilizaveis de interface.
 - `frontend/src/lib/`: acesso ao Firebase e Firestore, tipos de dominio e normalizacao de dados.
-- `frontend/src/providers/`: contexto e estado transversal.
+- `frontend/src/providers/`: contexto e estado transversal. Alem da sessao: a lingua do site (`useSiteLocale`), os
+  papeis da conta (`useSystemRole`), a igreja que ela gere (`useChurchManager`) e o acesso a trabalhos e doacoes
+  (`useChurchRecordAccess`).
 - `frontend/src/styles/`: entrada de estilos globais.
 
 ## Convencoes atuais
@@ -23,17 +45,18 @@ O frontend fica em `frontend/` e usa React 18, Vite, TypeScript, React Router, T
 - Acesso ao Firestore deve ficar em `frontend/src/lib/`.
 - Páginas devem orquestrar query, mutation e composicao visual; mapeamentos e trechos grandes de JSX devem ser extraidos para modulos vizinhos.
 - Normalizacao de documentos e remocao de `undefined` devem reutilizar `frontend/src/lib/firestoreData.ts`.
-- O texto da interface esta em portugues e o estilo segue Tailwind utilitario.
+- A interface existe em portugues, ingles, espanhol e italiano; cada pagina tem seu objeto de textos por lingua (`copy`). So as duas paginas de administracao de eventos estao apenas em portugues. O estilo segue Tailwind utilitario.
+- Os dados sao lidos quando a pagina abre e depois de cada gravacao. Nada se atualiza sozinho quando outra pessoa grava.
 
 ## Areas que merecem cuidado
 
-- O motor generico de eventos (`frontend/src/lib/events.ts`, `eventRegistrations.ts`, `leaderReview.ts`, `frontend/src/pages/events/`, `EventRegistrationPage.tsx`, `EventsAdminPage.tsx`, `LeaderReviewPage.tsx`) e uma area de evolucao ativa. (O codigo bespoke do Encontro Europeu foi retirado em junho/2026; o EE agora e a instancia `events/encontro-europeu-2026`.)
-- `frontend/tsconfig.tsbuildinfo` e arquivo gerado e so deve mudar como consequencia de build validado.
+- O motor generico de eventos, descrito em [events.md](events.md) (`frontend/src/lib/events.ts`, `eventRegistrations.ts`, `leaderReview.ts`, `frontend/src/pages/events/`, `EventRegistrationPage.tsx`, `EventsAdminPage.tsx`, `LeaderReviewPage.tsx`) e uma area de evolucao ativa. (O codigo bespoke do Encontro Europeu foi retirado em junho/2026; o EE agora e a instancia `events/encontro-europeu-2026`.)
+- `frontend/tsconfig.node.tsbuildinfo`, `frontend/vite.config.js` e `frontend/vite.config.d.ts` sao gerados pelo build e so devem mudar por causa dele. Atencao: o Vite le o `vite.config.js` antes do `.ts`. Depois de editar `vite.config.ts`, rode `npm run build`, senao `make serve` continua com a configuracao antiga.
 
 ## Validacao recomendada
 
 1. Diagnosticos do editor nos arquivos tocados.
-2. `cd frontend && npm run build`
+2. `cd frontend && npm run lint && npm run test && npm run build`
 3. Separar avisos residuais de falhas reais.
 
 ## Estado atual da qualidade

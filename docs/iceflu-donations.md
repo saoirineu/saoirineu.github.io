@@ -1,7 +1,8 @@
 # Donations to ICEFLU Brazil
 
-Status (2026-09-16): **implemented, not yet deployed.** Covers item 3 of the
-[2026-09-10 meeting](reunioes/2026-09-10).
+Status (2026-12-22): **live.** Covers item 3 of the 2026-09-10 meeting, with the changes the
+requester asked for in December 2026 (the last deployed on 2026-12-19). The meeting notes
+themselves are not in this repository.
 
 Churches record the donations they sent to ICEFLU Brazil, each with proof of payment. It is
 the companion of [work records](work-records.md) and shares its access model: the church's
@@ -182,9 +183,9 @@ Rules also enforce, for any writer:
   manager swap the proof of a reviewed donation ([storage.rules](../storage.rules)).
 
 Covered by [tests/rules/firestore.test.ts](../tests/rules/firestore.test.ts) ("ICEFLU
-donations are church-scoped", 16 tests) and
+donations are church-scoped") and
 [tests/rules/storage.test.ts](../tests/rules/storage.test.ts) ("donation receipts are
-church-scoped", 7 tests).
+church-scoped").
 
 ### User interface
 

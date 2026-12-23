@@ -1,10 +1,9 @@
 # Design — Generic Events, `eventadmin`, Consent Aging & Richer Leader Decisions
 
-Status: **implemented** — Part 2 items A, B, C are delivered (see git history through the
-European Gathering cutover); this doc is retained as the design record and source of intent.
-Part 1 (European Gathering page tweaks) was already implemented before this work. Section
-headers below carry per-phase "entregue/delivered" markers; `docs/firestore-schema.md` is the
-authoritative as-built schema.
+> **ARCHIVED (2026-12-22) — implemented.** This is the design record of the generic events
+> engine, kept for the reasons behind it and because code comments cite its section numbers.
+> It names files and phases that no longer exist. For how events work today, read
+> [events.md](../events.md); for the fields, [firestore-schema.md](../firestore-schema.md).
 
 Decisions locked with the requester:
 - **Config‑driven events** — generalize the bespoke European Gathering into an `events`
@@ -28,19 +27,19 @@ Decisions locked with the requester:
   (`needs-profile | pending | approved | needs-info`), `approvalApprovedAt/By`, plus a
   `users/{uid}/approvedSnapshots/{id}` subcollection of dated approval snapshots
   (`approvedAt`, `approvedBy`, copy of profile + `identityDocumentPrimaryPath`).
-  See [users.ts](../frontend/src/lib/users.ts).
+  See [users.ts](../../frontend/src/lib/users.ts).
 - **European Gathering** is bespoke: one fixed form
-  ([EuropeanGatheringPage.tsx](../frontend/src/pages/EuropeanGatheringPage.tsx)),
+  (`EuropeanGatheringPage.tsx` (since removed)),
   registrations in `europeanGatheringRegistrations`, capacity in `europeanGatheringRooms`,
-  config hardcoded in [european-gathering/form.ts](../frontend/src/pages/european-gathering/form.ts)
-  and [europeanGathering.ts](../frontend/src/lib/europeanGathering.ts).
+  config hardcoded in `european-gathering/form.ts` (since removed)
+  and `europeanGathering.ts` (since removed).
 - **Leader review** is a tokenized callable flow — `europeanGatheringLeaderView` /
-  `europeanGatheringLeaderRespond` ([functions/src/index.ts](../functions/src/index.ts)) +
-  [LeaderReviewPage.tsx](../frontend/src/pages/LeaderReviewPage.tsx). Decision is binary
+  `europeanGatheringLeaderRespond` ([functions/src/index.ts](../../functions/src/index.ts)) +
+  [LeaderReviewPage.tsx](../../frontend/src/pages/LeaderReviewPage.tsx). Decision is binary
   `approved | rejected`.
-- **Roles** are hardcoded in 5 places in [firestore.rules](../firestore.rules) and in
-  [systemRole.ts](../frontend/src/lib/systemRole.ts).
-- `/works` is a dev‑only CRUD over `trabalhos` ([WorksPage.tsx](../frontend/src/pages/WorksPage.tsx)),
+- **Roles** are hardcoded in 5 places in [firestore.rules](../../firestore.rules) and in
+  [systemRole.ts](../../frontend/src/lib/systemRole.ts).
+- `/works` is a dev‑only CRUD over `trabalhos` ([WorksPage.tsx](../../frontend/src/pages/WorksPage.tsx)),
   unrelated to events today.
 
 ---
@@ -49,20 +48,20 @@ Decisions locked with the requester:
 
 A new privileged role, parallel to `useradmin`/`custodian`/`admin`.
 
-**Frontend** ([systemRole.ts](../frontend/src/lib/systemRole.ts)):
+**Frontend** ([systemRole.ts](../../frontend/src/lib/systemRole.ts)):
 - Add `'eventadmin'` to `SystemRole`, `privilegedSystemRoleOptions`, `normalizeSystemRole`,
   `primarySystemRole` (rank it below `admin`, above `user`), and `hasRequiredRole`
   (`requiredRole === 'eventadmin'` → `roles.includes('eventadmin')`; superadmin always true).
 - Update `systemRole.test.ts`.
 
-**Rules** ([firestore.rules](../firestore.rules)):
+**Rules** ([firestore.rules](../../firestore.rules)):
 - Add `isEventAdmin()` → `isAdmin() || hasStoredRole('eventadmin')`.
 - Add `'eventadmin'` to the allow‑lists in `hasValidUserSystemRole` (l.62),
   `hasValidUserSystemRoles` (l.70, bump `size()` cap to 6).
 
-**UI**: [AdminUsersPage.tsx](../frontend/src/pages/AdminUsersPage.tsx) role assignment,
-[RoleGate.tsx](../frontend/src/components/RoleGate.tsx) (already generic), and a route guard
-for the events admin page in [App.tsx](../frontend/src/App.tsx).
+**UI**: [AdminUsersPage.tsx](../../frontend/src/pages/AdminUsersPage.tsx) role assignment,
+[RoleGate.tsx](../../frontend/src/components/RoleGate.tsx) (already generic), and a route guard
+for the events admin page in [App.tsx](../../frontend/src/App.tsx).
 
 Who can do what: **eventadmin** creates/edits/publishes events and sees event registrations.
 **admin/superadmin** inherit eventadmin (via `isAdmin()` short‑circuit). Membership approval
@@ -105,7 +104,7 @@ events/{eventId}
 Capacity counters live in a subcollection `events/{eventId}/capacity/{bucket}` mirroring
 today's `europeanGatheringRooms` shape (`capacity/reserved/available/updatedAt`), so the
 existing transactional reserve/release logic in
-[europeanGathering.ts](../frontend/src/lib/europeanGathering.ts) generalizes with minimal
+`europeanGathering.ts` (since removed) generalizes with minimal
 change. `capacityMode: 'total'` uses a single bucket id `total`.
 
 ### 2.2 `events/{eventId}/registrations/{regId}`
@@ -129,7 +128,7 @@ of constants.
 New `EventsAdminPage` (route gated by `eventadmin`): list events, create/edit (title, kind,
 capacity mode + slots/rooms, deposit %, payment details, works rows, pricing), publish/close.
 Reuse the registrations table from
-[EuropeanGatheringAdminPage.tsx](../frontend/src/pages/EuropeanGatheringAdminPage.tsx),
+`EuropeanGatheringAdminPage.tsx` (since removed),
 parameterized by event.
 
 ### 2.5 Migration
@@ -215,7 +214,7 @@ leaderComments: [...]                                 # existing thread of notes
 
 ### 4.2 Who signals phase‑2, and how the eventadmin waits
 - The **reference church** records phase‑2 on the **same tokenized leader page**
-  ([LeaderReviewPage.tsx](../frontend/src/pages/LeaderReviewPage.tsx)): when it loads a
+  ([LeaderReviewPage.tsx](../../frontend/src/pages/LeaderReviewPage.tsx)): when it loads a
   registration already in `awaiting`, it shows the interview stage ("you chose approve‑with‑
   interview — now record the post‑interview outcome: approve / reject") instead of the phase‑1
   buttons. The leader link stays valid across both phases.
@@ -227,14 +226,14 @@ leaderComments: [...]                                 # existing thread of notes
   or phase‑2 `approved` — never at phase‑1 interview outcomes.
 
 ### 4.3 Touch points
-- **Functions** ([index.ts](../functions/src/index.ts)): in `europeanGatheringLeaderRespond`
+- **Functions** ([index.ts](../../functions/src/index.ts)): in `europeanGatheringLeaderRespond`
   (l.299) accept the 4 phase‑1 values and a phase‑2 `{ interviewOutcome: 'approved'|'rejected' }`;
   set `interview.required/status` accordingly; stamp consent on terminal approval. Widen
   `LeaderDecision`. `europeanGatheringLeaderView`/`sanitizeRegistrationForLeader` return the
   `interview` block so the page can pick the right stage.
-- **lib** ([europeanGathering.ts](../frontend/src/lib/europeanGathering.ts)):
+- **lib** (`europeanGathering.ts` (since removed)):
   `LeaderApprovalDecision` union → 4 values; add `interview` to the record + leader view; map/normalize.
-- **rules** ([firestore.rules](../firestore.rules)): allow the `interview.*` fields on the
+- **rules** ([firestore.rules](../../firestore.rules)): allow the `interview.*` fields on the
   registration; phase‑2 writes are server‑side (callable) so client rules stay narrow.
 - **UI**: leader page two‑stage rendering + badges/labels; events admin "Awaiting interview"
   queue + label/badge maps; localized strings (pt/en/es/it).
@@ -437,7 +436,7 @@ data migration was deliberately not attempted.)
 ## 7. Deferred follow-ups (tracked debt — do not forget)
 
 ### 7.1 Translate the leader review page (pt/en/es/it) — DONE
-[LeaderReviewPage.tsx](../frontend/src/pages/LeaderReviewPage.tsx) is now fully localized (4-language
+[LeaderReviewPage.tsx](../../frontend/src/pages/LeaderReviewPage.tsx) is now fully localized (4-language
 `copyByLocale`) via `useSiteLocale`, with a language switcher in the header and locale-aware
 date/currency formatting — covering the 4 phase-1 buttons, phase-2 buttons, interview banner,
 badges, and feedback/error strings.
@@ -482,8 +481,8 @@ pending interview, phase-2 approved→terminal/rejected→not, invalid/empty rej
 ## 8. Room types and contributions by membership (requester's note, 2026-12-14) — DONE
 
 Asked for the Slovenia works and Stella Azzurra's events
-([the note](reunioes/2026-12-19-gathering-info)). Fields in
-[firestore-schema.md](firestore-schema.md) under `events/{eventId}`.
+(the note). Fields in
+[firestore-schema.md](../firestore-schema.md) under `events/{eventId}`.
 
 - **Room types** (`capacityMode: 'rooms'`): each row has a name, places, a price per place
   (per night, like the general *Hospedagem* it replaces; to confirm with the requester), and
