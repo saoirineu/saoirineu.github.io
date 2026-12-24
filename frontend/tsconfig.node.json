@@ -1,6 +1,9 @@
 {
   "compilerOptions": {
     "composite": true,
+    // Types only, and out of the way: Vite would read a vite.config.js here before the .ts.
+    "emitDeclarationOnly": true,
+    "outDir": "./node_modules/.tmp",
     "skipLibCheck": true,
     "module": "ESNext",
     "moduleResolution": "Bundler",

@@ -52,7 +52,7 @@ por `RoleGate`. Isso so organiza a interface: quem protege os dados sao as regra
 ## Areas que merecem cuidado
 
 - O motor generico de eventos, descrito em [events.md](events.md) (`frontend/src/lib/events.ts`, `eventRegistrations.ts`, `leaderReview.ts`, `frontend/src/pages/events/`, `EventRegistrationPage.tsx`, `EventsAdminPage.tsx`, `LeaderReviewPage.tsx`) e uma area de evolucao ativa. (O codigo bespoke do Encontro Europeu foi retirado em junho/2026; o EE agora e a instancia `events/encontro-europeu-2026`.)
-- `frontend/tsconfig.node.tsbuildinfo`, `frontend/vite.config.js` e `frontend/vite.config.d.ts` sao gerados pelo build e so devem mudar por causa dele. Atencao: o Vite le o `vite.config.js` antes do `.ts`. Depois de editar `vite.config.ts`, rode `npm run build`, senao `make serve` continua com a configuracao antiga.
+- A configuracao do Vite e so `frontend/vite.config.ts`. O build confere os tipos dela e grava o que gera em `node_modules/.tmp`. Nao deixe um `vite.config.js` ao lado: o Vite o leria antes do `.ts` (`src/viteConfig.test.ts` acusa isso).
 
 ## Validacao recomendada
 

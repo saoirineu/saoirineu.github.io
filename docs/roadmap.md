@@ -76,7 +76,6 @@ registered for.
 | 15 | **Delete replaced registration files.** Uploading a new document leaves the old one in Storage | S |
 | 16 | **Clear the other dependency alerts**: `websocket-driver` 0.8.3, `minimatch` 11.0.8, `glob` 14.0.6, `cross-spawn` 7.1.1, `fast-xml-parser` 5.12.1, `react-router` 7.18.5, `postcss-selector-parser` 7.1.8, `semver` 7.8.6 and 6.3.2. Do not run a plain `npm audit fix` in `functions/` or `scripts/`: their versions are held by overrides | S |
 | 17 | **Remove dead code**: `BeveragePage.tsx`, the rules for `pessoas`, `hinarios`, `hinos`, `conceitos` and `beverageBatches`, the old-format branch in `reviewToken.ts` (its sunset was 2026-11-01), `migrate.js` with its three make targets, `retire-eg-collections.js`, and the `encontro-europeu` static route in `vite.config.ts` (it leads to the 404 page) | S |
-| 18 | **Stop tracking `frontend/vite.config.js`.** It is generated from `vite.config.ts` by the build, and Vite loads the `.js` first, so an edit to the `.ts` does nothing in `make serve` until the next build | S |
 | 19 | **Constants written twice.** Quota defaults, free places, notice recipients, the portal's name and the statuses that hold a place are repeated in the frontend, the functions and the rules. A test that compares them would be enough | M |
 | 20 | **Split the largest files** when next working on them: `functions/src/index.ts` (1,700 lines), `WorksSections.tsx`, `ProfileSections.tsx`, `AdminUsersPage.tsx` | M |
 | 21 | **Component tests.** Only pure helpers are tested; no page is | L |
