@@ -93,8 +93,8 @@ export default function ProfilePage() {
   const baselineForm = useMemo(() => {
     if (!user) return initialProfileForm;
     let next = buildProfileForm(user, profileQuery.data);
-    if (linkedMember) next = applyMemberPrefill(next, linkedMember);
-    return applyAuthFallback(next, user);
+    if (linkedMember) next = applyMemberPrefill(next, linkedMember, profileQuery.data);
+    return applyAuthFallback(next, user, profileQuery.data);
   }, [profileQuery.data, user, linkedMember]);
 
   useEffect(() => {
@@ -165,7 +165,7 @@ export default function ProfilePage() {
         };
       }
 
-      const payload = buildUserPayload(user, nextForm);
+      const payload = buildUserPayload(user, nextForm, baselineForm);
       if (mode === 'save') {
         return upsertUser(user.uid, payload);
       }

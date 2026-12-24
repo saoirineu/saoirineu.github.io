@@ -265,6 +265,11 @@ export async function fetchUser(uid: string): Promise<UserProfile | null> {
   return mapUserProfile(uid, snap.data());
 }
 
+/**
+ * Merges these fields into the profile; an undefined one is left as it is, unless noted here.
+ * A text the person emptied comes as '' and is stored that way (see buildUserPayload), except
+ * for the two display names: those are removed, so that lists and emails use the other names.
+ */
 export async function upsertUser(uid: string, data: Partial<UserProfile>) {
   const ref = doc(usersRef, uid);
 
@@ -276,7 +281,7 @@ export async function upsertUser(uid: string, data: Partial<UserProfile>) {
     approvalSubmittedAt: data.approvalSubmittedAt,
     approvalApprovedAt: data.approvalApprovedAt,
     approvalApprovedBy: data.approvalApprovedBy,
-    displayName: data.displayName,
+    displayName: data.displayName === '' ? deleteField() : data.displayName,
     email: data.email,
     email2: hasOwnField(data, 'email2') ? data.email2 ?? deleteField() : undefined,
     preferredCommunicationEmail: data.preferredCommunicationEmail,
@@ -289,7 +294,7 @@ export async function upsertUser(uid: string, data: Partial<UserProfile>) {
     memberId: data.memberId,
     surname: data.surname,
     firstName: data.firstName,
-    fullName: data.fullName,
+    fullName: data.fullName === '' ? deleteField() : data.fullName,
     fiscalCode: data.fiscalCode,
     idType: data.idType,
     idTypeOther: data.idTypeOther,

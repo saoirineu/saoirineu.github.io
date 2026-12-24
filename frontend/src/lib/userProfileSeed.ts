@@ -65,13 +65,14 @@ function memberNameCandidates(member: MemberRecord): string[] {
   return [member.fullName, firstSurname, surnameFirst].filter(hasText);
 }
 
+/** A field stored as '' is not missing: the person emptied it on their profile page. */
 function fillMissingString<K extends StringProfileField>(
   payload: Partial<UserProfile>,
   existingProfile: UserProfile | null | undefined,
   field: K,
   value: string | undefined
 ) {
-  if (!hasText(value) || hasText(existingProfile?.[field])) return;
+  if (!hasText(value) || hasText(existingProfile?.[field]) || existingProfile?.[field] === '') return;
   payload[field] = value as UserProfile[K];
 }
 

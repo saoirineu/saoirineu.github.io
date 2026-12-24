@@ -370,13 +370,15 @@ const MEMBER_PREFILL_FIELDS = [
  * Prefill empty form fields from the member ("socio") record tied to the
  * user's email and remember the link via memberId. Values already in the form
  * (saved profile or user edits) always win — the member record only fills gaps,
- * so the user remains free to change everything.
+ * so the user remains free to change everything. A field the person emptied is
+ * not a gap: the saved profile holds it as '' (see emptiedFields).
  */
-export function applyMemberPrefill(form: ProfileFormState, member: MemberRecord): ProfileFormState {
+export function applyMemberPrefill(form: ProfileFormState, member: MemberRecord, saved?: UserProfile | null): ProfileFormState {
   const wasAlreadyLinked = Boolean(form.memberId);
   const next: ProfileFormState = { ...form, memberId: member.id };
   for (const field of MEMBER_PREFILL_FIELDS) {
     if (field === 'firstWorkDate' && wasAlreadyLinked && !next.hasParticipatedInSantoDaimeWork) continue;
+    if (saved?.[field] === '') continue;
     if (!next[field]) next[field] = field === 'sex' ? normalizeBirthSex(member[field]) : member[field] ?? '';
   }
   // The registry stores citizenship as free text ("Italiana"); resolve it to
@@ -397,18 +399,40 @@ export function applyMemberPrefill(form: ProfileFormState, member: MemberRecord)
 /**
  * Last-resort enrichment from the auth provider (e.g. Google gives the full
  * name and sometimes a phone number). Applied after the member prefill, so
- * registry data wins over provider data and saved data wins over both.
+ * registry data wins over provider data and saved data, emptied fields included,
+ * wins over both.
  */
-export function applyAuthFallback(form: ProfileFormState, user: User): ProfileFormState {
+export function applyAuthFallback(form: ProfileFormState, user: User, saved?: UserProfile | null): ProfileFormState {
   const next = { ...form };
   if (!next.displayName && user.displayName) next.displayName = user.displayName;
   if (!next.email && user.email) next.email = user.email;
   if (!next.fullName && user.displayName) next.fullName = user.displayName;
-  if (!next.mobile && user.phoneNumber) next.mobile = user.phoneNumber;
+  if (!next.mobile && user.phoneNumber && saved?.mobile !== '') next.mobile = user.phoneNumber;
   return next;
 }
 
-export function buildUserPayload(user: User, form: ProfileFormState): Partial<UserProfile> {
+/** Text the page lets the person empty, apart from what upsertUser() already removes. */
+const EMPTIABLE_FIELDS = [
+  'displayName', 'fullName', 'firstName', 'surname', 'email2', 'phone', 'mobile', 'avatarUrl',
+  'fiscalCode', 'idType', 'idTypeOther', 'sex', 'birthDate', 'birthPlace', 'birthProvince', 'birthCountry',
+  'citizenship', 'address', 'postalCode', 'city', 'province', 'country', 'profession', 'observations',
+  'initiationDate', 'initiationChurchId', 'initiationChurchName', 'initiatorName'
+] as const satisfies readonly (keyof ProfileFormState & keyof UserProfile)[];
+
+/**
+ * The fields the person emptied since the form opened, as ''. They are saved that way rather
+ * than deleted, because the member registry fills whatever a profile lacks, here and at every
+ * login. A field that was already empty is left out: the profile may not have loaded, or may
+ * hold something the form cannot show.
+ */
+function emptiedFields(opened: ProfileFormState, form: ProfileFormState): Partial<UserProfile> {
+  return Object.fromEntries(
+    EMPTIABLE_FIELDS.filter(field => hasText(opened[field]) && !hasText(form[field])).map(field => [field, ''])
+  );
+}
+
+/** What a save writes. `opened` is the form before the person's edits, to tell what they emptied. */
+export function buildUserPayload(user: User, form: ProfileFormState, opened: ProfileFormState = form): Partial<UserProfile> {
   const isInitiated = form.isInitiated;
   const uniqueDoctrineRoles = Array.from(new Set([
     ...form.doctrineRoles,
@@ -501,6 +525,7 @@ export function buildUserPayload(user: User, form: ProfileFormState): Partial<Us
     sponsorChurchIds: undefined,
     sponsorChurchNames: undefined,
     doctrineRoles: uniqueDoctrineRoles.length ? uniqueDoctrineRoles : undefined,
-    observations: form.observations || undefined
+    observations: form.observations || undefined,
+    ...emptiedFields(opened, form)
   };
 }

@@ -203,6 +203,12 @@ describe('H1 — an unverified address must not unlock anything', () => {
     );
   });
 
+  it('[guard] a member can empty fields of their own profile', async () => {
+    await assertSucceeds(setDoc(doc(as(ALICE), 'users', ALICE.uid), {
+      phone: '', address: '', observations: '', fullName: deleteField(), updatedAt: new Date()
+    }, { merge: true }));
+  });
+
   it('[H1] an unverified account cannot write its own profile', async () => {
     const attacker = unverifiedAs(ALICE.uid, ALICE.email);
     await assertFails(updateDoc(doc(attacker, 'users', ALICE.uid), { city: 'Roma' }));

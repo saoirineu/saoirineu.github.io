@@ -62,6 +62,7 @@ Quem recebe o aviso de nova inscricao ICEFLU, alem dos dois enderecos fixos no c
 - associacao Cloud32/socio: memberCode, memberStatus, group, category, cardNumber, cardExpiry, referenceSeat, originSociety, registrationRequestDate, registrationDate, renewalDate, cancellationDate, hasParticipatedInSantoDaimeWork, firstWorkDate, firstWorkChurchId, firstWorkChurchName, identityDocumentPrimaryName, identityDocumentPrimaryPath, identityDocumentSecondaryName, identityDocumentSecondaryPath, membershipFeeAmount
 - doutrina: isInitiated, initiationDate, initiationVenue, initiationChurchId, initiationChurchName, initiatorName, initiatedWith, isSponsor, sponsorChurchIds, sponsorChurchNames, currentChurchId, currentChurchName, originChurchName, doctrineRoles, observations
 - legado: gender, genderSelfDescription ainda podem existir em documentos antigos, mas o formulario nao coleta mais esses campos e os remove no proximo salvamento do perfil.
+- um texto que a pessoa esvaziou na pagina do perfil fica gravado como `''`. Um campo ausente e preenchido pelo cadastro em `members`, a cada login e ao abrir o formulario; um campo `''` nao. Excecao: `displayName` e `fullName` sao apagados, para que listas e emails usem os outros nomes.
 - createdAt, updatedAt
 
 ### users/{uid}/approvedSnapshots/{id}

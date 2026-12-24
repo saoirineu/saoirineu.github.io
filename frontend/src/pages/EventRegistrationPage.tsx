@@ -213,7 +213,7 @@ export default function EventRegistrationPage() {
       fillText('firstName', profile?.firstName);
       fillText('lastName', profile?.surname);
       fillText('email', profile?.email ?? user?.email ?? undefined);
-      fillText('phone', profile?.phone ?? profile?.mobile);
+      fillText('phone', profile?.phone || profile?.mobile);
       fillText('country', profile?.country);
       fillText('church', profile?.currentChurchName ?? profile?.originChurchName);
       if (!prev.isInitiated && profile?.isInitiated) next.isInitiated = true;
