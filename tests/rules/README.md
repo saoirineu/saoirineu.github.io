@@ -27,7 +27,7 @@ Each test name carries a tag:
 
 ```
 make test-rules     # 183 tests on 2026-12-23, all passing
-make test           # + functions (127, and 31 on the emulator) + frontend (310)
+make test           # + functions (128, and 33 on the emulator) + frontend (310)
 ```
 
 A red run means a real regression, so treat it as one.

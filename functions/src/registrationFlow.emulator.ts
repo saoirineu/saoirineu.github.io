@@ -15,6 +15,7 @@ import {
   onRegistrationCapacityChange,
   onRegistrationLeaderChange,
   paymentRespond,
+  paymentView,
   resendLeaderReviewCallable,
   retryQueuedMail
 } from './index';
@@ -357,6 +358,33 @@ test('a room type with a slash in its name does not stop the count of the others
   await register({ capacityBucket: 'Tenda' });
   const counters = await db.collection(`events/${eventId}/capacity`).get();
   assert.deepEqual(counters.docs.map(doc => [doc.id, doc.data().reserved, doc.data().available]), [['Tenda', 1, 1]]);
+});
+
+/**
+ * The room type the leader's page and the payment page show for a registration with this
+ * counter, each before and after the answer.
+ */
+async function roomsShown(capacityBucket: string) {
+  await register({ capacityBucket });
+  const shown = [];
+  const leader = linkSentTo(LEADER);
+  shown.push(await leaderView.run({ data: leader } as never));
+  shown.push(await leaderRespond.run({ data: { ...leader, decision: 'approved' } } as never));
+  await settle();
+  const payment = linkSentTo(PAYMENTS);
+  shown.push(await paymentView.run({ data: payment } as never));
+  shown.push(await paymentRespond.run({ data: { ...payment, decision: 'approved' } } as never));
+  await settle();
+  return (shown as { capacityBucket: string | null }[]).map(view => view.capacityBucket);
+}
+
+test('the review pages show no room type for an event that counts its places in one total', async () => {
+  assert.deepEqual(await roomsShown('total'), [null, null, null, null]);
+});
+
+test('the review pages name the room type of an event that has them', async () => {
+  await db.doc(`events/${eventId}`).set({ title: { it: 'Lavori' }, capacityMode: 'rooms', rooms: [{ name: 'Tenda', capacity: 2 }] });
+  assert.deepEqual(await roomsShown('Tenda'), ['Tenda', 'Tenda', 'Tenda', 'Tenda']);
 });
 
 test('while email is down, sending a link again leaves one waiting, not several', async () => {

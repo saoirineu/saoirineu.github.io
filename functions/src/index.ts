@@ -1126,7 +1126,7 @@ function sanitizeRegistrationForLeader(id: string, data: FirebaseFirestore.Docum
     selectedWorks: Array.isArray(data.selectedWorks) ? data.selectedWorks : [],
     selectedWorkLabels: selectedWorkLabels(event, data),
     eventTitle: eventTitles(event),
-    capacityBucket: registrationRoom(data),
+    capacityBucket: registrationRoom(event, data),
     membership: registrationMembership(data.membership),
     contribution: reviewContribution(data),
     leaderApproval: (data.leaderApproval ?? null) as LeaderDecision | null,
@@ -1233,7 +1233,7 @@ async function resolvePaymentProofUrl(path: unknown): Promise<string | null> {
   }
 }
 
-async function sanitizeRegistrationForPayment(id: string, data: FirebaseFirestore.DocumentData) {
+async function sanitizeRegistrationForPayment(id: string, data: FirebaseFirestore.DocumentData, event: FirebaseFirestore.DocumentData | undefined) {
   return {
     id,
     firstName: data.firstName ?? '',
@@ -1241,7 +1241,7 @@ async function sanitizeRegistrationForPayment(id: string, data: FirebaseFirestor
     country: data.country ?? '',
     church: data.church ?? '',
     attendanceMode: data.attendanceMode ?? null,
-    capacityBucket: registrationRoom(data),
+    capacityBucket: registrationRoom(event, data),
     membership: registrationMembership(data.membership),
     contribution: reviewContribution(data),
     paymentProofName: data.paymentProofName ?? null,
@@ -1262,7 +1262,7 @@ export const paymentView = onCall(
   async request => {
     const { id, token, eventId } = (request.data ?? {}) as { id?: unknown; token?: unknown; eventId?: unknown };
     const { ref, data } = await loadRegistrationForPayment({ id, token, eventId });
-    return sanitizeRegistrationForPayment(ref.id, data);
+    return sanitizeRegistrationForPayment(ref.id, data, await registrationEvent(ref));
   }
 );
 
@@ -1283,7 +1283,7 @@ export const paymentRespond = onCall(
     });
 
     const refreshed = await ref.get();
-    return sanitizeRegistrationForPayment(ref.id, refreshed.data() ?? {});
+    return sanitizeRegistrationForPayment(ref.id, refreshed.data() ?? {}, await registrationEvent(ref));
   }
 );
 

@@ -25,7 +25,6 @@ What to fix and build next, from a review of the code and the docs on 2026-12-22
 | 6 | Emptying an optional field does not save | S |
 | 7 | The "who initiated me" suggestions are always empty for members | S |
 | 8 | What the leader writes is not shown to anyone | S |
-| 39 | The leader and the administration read "Room type: total" for events without room types | S |
 | 40 | Renaming a room type loses the registrations already made for it | M |
 
 ### 4. A refused registration keeps its place
@@ -70,16 +69,6 @@ comment: neither the person nor the event admins see it.
 
 *Fix:* show it in `/admin/events/:slug/registrations`, and put it in the email that tells the
 person about the interview.
-
-### 39. "Room type: total"
-
-An event that counts its places in one total stores `total` as the registration's
-`capacityBucket`, and `registrationRoom()` in
-[registrationView.ts](../functions/src/registrationView.ts) passes it on as a room type to the
-leader's page and the payment page. Seen on the leader's page, on the emulators.
-
-*Fix:* pass it on only when the event's `capacityMode` is `rooms`, as the registrations page
-does.
 
 ### 40. Renaming a room type
 

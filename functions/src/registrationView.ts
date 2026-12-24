@@ -23,8 +23,12 @@ export function registrationMembership(value: unknown): RegistrationMembership |
   return MEMBERSHIPS.includes(value as RegistrationMembership) ? (value as RegistrationMembership) : null;
 }
 
-/** The room type a registration holds a place in, in 'rooms' capacity mode. */
-export function registrationRoom(registration: Data): string | null {
+/**
+ * The room type a registration holds a place in. An event that counts its places in one total
+ * has none: its registrations carry the name of that counter, 'total'.
+ */
+export function registrationRoom(event: Data, registration: Data): string | null {
+  if (asRecord(event).capacityMode !== 'rooms') return null;
   return text(asRecord(registration).capacityBucket) || null;
 }
 

@@ -26,12 +26,17 @@ test('a work the event no longer lists keeps its id, and nothing chosen is an em
   assert.deepEqual(selectedWorkLabels(event, {}), []);
 });
 
-test('only the three answers to the membership question pass, and the room is its name', () => {
+test('only the three answers to the membership question pass', () => {
   assert.equal(registrationMembership('iceflu-foreign'), 'iceflu-foreign');
   assert.equal(registrationMembership('member'), null);
   assert.equal(registrationMembership(undefined), null);
-  assert.equal(registrationRoom({ capacityBucket: ' Dormitorio ' }), 'Dormitorio');
-  assert.equal(registrationRoom({}), null);
+});
+
+test('the room is its name, and only an event with room types has one', () => {
+  assert.equal(registrationRoom({ capacityMode: 'rooms' }, { capacityBucket: ' Dormitorio ' }), 'Dormitorio');
+  assert.equal(registrationRoom({ capacityMode: 'rooms' }, {}), null);
+  assert.equal(registrationRoom({ capacityMode: 'total' }, { capacityBucket: 'total' }), null);
+  assert.equal(registrationRoom(undefined, { capacityBucket: 'total' }), null);
 });
 
 test('the event\'s title comes in every language, empty where it has none', () => {
