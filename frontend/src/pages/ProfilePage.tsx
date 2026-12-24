@@ -117,6 +117,9 @@ export default function ProfilePage() {
   };
 
   const canSubmitForApproval = isProfileFormReadyForApproval(form, !!identityDocumentFile);
+  // Until the saved profile is here (null: there is none yet) the form is not the person's
+  // own: a save would remove the church and the second email it does not show.
+  const isLoaded = profileQuery.data !== undefined;
   const isPending = profileQuery.data?.approvalStatus === 'pending';
   const isNeedsInfo = profileQuery.data?.approvalStatus === 'needs-info';
   const isApproved = profileQuery.data?.approvalStatus === 'approved';
@@ -304,10 +307,10 @@ export default function ProfilePage() {
         className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
         onSubmit={e => {
           e.preventDefault();
-          if (!isPending) mutation.mutate('save');
+          if (isLoaded && !isPending) mutation.mutate('save');
         }}
       >
-        <fieldset disabled={isPending} className="space-y-4 border-0 p-0 m-0 min-w-0">
+        <fieldset disabled={!isLoaded || isPending} className="space-y-4 border-0 p-0 m-0 min-w-0">
           <ProfileNationalityDeclaration copy={copy.sections} form={form} setField={setField} />
 
           <ProfilePersonalSection
@@ -390,7 +393,7 @@ export default function ProfilePage() {
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <button
               type="submit"
-              disabled={mutation.isPending}
+              disabled={!isLoaded || mutation.isPending}
               className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800 disabled:opacity-60"
             >
               {mutation.isPending && mutation.variables === 'save' ? copy.saving : copy.save}
@@ -398,13 +401,14 @@ export default function ProfilePage() {
             {!isApproved || hasUnsavedEdits ? (
               <button
                 type="button"
-                disabled={mutation.isPending || !canSubmitForApproval}
+                disabled={!isLoaded || mutation.isPending || !canSubmitForApproval}
                 className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
                 onClick={() => mutation.mutate('submit')}
               >
                 {mutation.isPending && mutation.variables === 'submit' ? copy.submittingForApproval : copy.submitForApproval}
               </button>
             ) : null}
+            {!isLoaded && profileQuery.isError ? <span className="text-sm text-red-600">{copy.loadError}</span> : null}
             {mutation.isError ? <span className="text-sm text-red-600">{copy.saveError}.</span> : null}
             {successMessage ? <span className="text-sm text-green-700">{successMessage}</span> : null}
             {errorMsg ? <span className="text-sm text-red-600">{errorMsg}</span> : null}
