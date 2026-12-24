@@ -13,7 +13,7 @@ import {
 } from 'firebase/firestore';
 
 import { db } from './firebase';
-import { asOptionalBoolean, asOptionalNumber, asOptionalString, asOptionalTimestamp, asRecord, removeUndefinedDeep } from './firestoreData';
+import { asOptionalBoolean, asOptionalNumber, asOptionalString, asOptionalTimestamp, asRecord, deleteEmptied, removeUndefinedDeep } from './firestoreData';
 
 export type EventLocale = 'pt' | 'en' | 'es' | 'it';
 export type LocalizedText = Record<EventLocale, string>;
@@ -338,8 +338,9 @@ export async function createEvent(input: EventInput, createdBy?: string): Promis
   return ref.id;
 }
 
+/** A field there but undefined is removed from the event; one left out keeps its saved value. */
 export async function updateEvent(id: string, input: Partial<EventInput>): Promise<void> {
-  await updateDoc(doc(eventsRef, id), removeUndefinedDeep({ ...input, updatedAt: serverTimestamp() }));
+  await updateDoc(doc(eventsRef, id), { ...deleteEmptied(input), updatedAt: serverTimestamp() });
 }
 
 export async function deleteEvent(id: string): Promise<void> {

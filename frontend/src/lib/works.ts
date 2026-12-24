@@ -21,6 +21,7 @@ import {
   asOptionalString,
   asOptionalTimestamp,
   asRecord,
+  deleteEmptied,
   removeUndefinedDeep
 } from './firestoreData';
 
@@ -418,29 +419,9 @@ export async function createChurch(input: ChurchInput) {
   return addDoc(churchesRef, payload as Record<string, unknown>);
 }
 
+/** A field there but undefined is removed from the church; one left out keeps its saved value. */
 export async function updateChurch(id: string, input: Partial<ChurchInput>) {
-  const ref = doc(churchesRef, id);
-  const payload = removeUndefinedDeep({
-    name: input.name,
-    city: input.city,
-    state: input.state,
-    country: input.country,
-    lineage: input.lineage,
-    category: input.category,
-    leaderName: input.leaderName,
-    leaderEmail: input.leaderEmail,
-    churchEmail: input.churchEmail,
-    observations: input.observations,
-    lat: typeof input.lat === 'number' ? input.lat : undefined,
-    lng: typeof input.lng === 'number' ? input.lng : undefined,
-    updatedAt: Timestamp.now()
-  });
-
-  // A church that joins ICEFLU or enters it no longer names another line.
-  return updateDoc(ref, {
-    ...(payload as Record<string, unknown>),
-    ...('lineage' in input && !input.lineage ? { lineage: deleteField() } : {})
-  });
+  return updateDoc(doc(churchesRef, id), { ...deleteEmptied(input), updatedAt: Timestamp.now() });
 }
 
 export async function deleteChurch(id: string) {

@@ -1024,6 +1024,16 @@ describe('guard — work records are church-scoped', () => {
     await assertFails(getDoc(doc(anon(), 'catalogs', 'icefluQuota')));
   });
 
+  it('[guard] an optional field of a church or an event can be removed', async () => {
+    await assertSucceeds(updateDoc(doc(as(ADMIN), 'churches', 'church-1'), {
+      name: 'Stella Azzurra', category: 'approaching', lineage: deleteField(), city: deleteField(), state: deleteField(), country: deleteField(),
+      leaderName: deleteField(), leaderEmail: deleteField(), churchEmail: deleteField(), observations: deleteField(), lat: deleteField(), lng: deleteField()
+    }));
+    await assertSucceeds(updateDoc(doc(as(EVENTADMIN), 'events', EVENT_ID), {
+      status: 'published', resources: deleteField(), checkInSuggested: deleteField(), checkOutSuggested: deleteField()
+    }));
+  });
+
   it('[guard] a church\'s category is one of the three', async () => {
     await assertSucceeds(setDoc(doc(as(ALICE), 'churches', 'church-new'), { name: 'Céu do Norte', category: 'approaching' }));
     await assertFails(setDoc(doc(as(ALICE), 'churches', 'church-bad'), { name: 'Céu do Sul', category: 'partner' }));
@@ -1178,6 +1188,24 @@ describe('guard — the Sacramento area is written by custodians only', () => {
     const ref = doc(as(CUSTODIAN), 'sacramentTransactions', 'tx-other');
     await assertSucceeds(updateDoc(ref, { quantity: 4.5, date: '2026-11-29', notes: 'corretto' }));
     await assertSucceeds(deleteDoc(ref));
+  });
+
+  it('[guard] a field the form emptied can be removed', async () => {
+    await testEnv.withSecurityRulesDisabled(async context => {
+      const db = context.firestore();
+      await updateDoc(doc(db, 'sacramentStocks', 'stock-1'), { location: 'Assisi', scope: 'local' });
+      await updateDoc(doc(db, 'sacramentTransactions', 'tx-other'), { missionaryName: 'Missionary', notes: 'nota' });
+    });
+    await assertSucceeds(updateDoc(doc(as(CUSTODIAN), 'sacramentStocks', 'stock-1'), {
+      name: 'Stella Azzurra', location: deleteField(), scope: 'local', churchIds: deleteField(), churchNames: deleteField()
+    }));
+    await assertSucceeds(updateDoc(doc(as(CUSTODIAN), 'sacramentItems', 'item-1'), {
+      degree: '2', form: 'liquid', concentration: deleteField(), originChurchId: deleteField(), originChurchName: deleteField(),
+      responsiblePerson: deleteField(), feitioDate: deleteField(), feitioDateEnd: deleteField()
+    }));
+    await assertSucceeds(updateDoc(doc(as(CUSTODIAN), 'sacramentTransactions', 'tx-other'), {
+      quantity: 4, missionaryName: deleteField(), notes: deleteField()
+    }));
   });
 
   it('[guard] nobody rewrites who logged a movement', async () => {

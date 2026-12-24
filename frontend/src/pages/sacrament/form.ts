@@ -133,6 +133,10 @@ export function itemToItemForm(item: SacramentItem): ItemFormState {
   };
 }
 
+/**
+ * A batch as the form leaves it: a field it emptied is there but undefined, and updateItem()
+ * removes it. What the form does not show is left out, so that a save does not remove it.
+ */
 export function buildItemPayload(itemForm: ItemFormState, stockId: string, churches: ChurchInfo[]): Omit<SacramentItem, 'id'> {
   const church = churches.find(c => c.id === itemForm.originChurchId);
   const form = itemForm.concentration === 'gel' ? 'gel' : itemForm.form;
@@ -146,10 +150,12 @@ export function buildItemPayload(itemForm: ItemFormState, stockId: string, churc
     concentration,
     form,
     originChurchId: itemForm.originChurchId || undefined,
-    originChurchName: church?.name ?? undefined,
+    // A church that is not in the list keeps the name saved with the batch.
+    ...(church || !itemForm.originChurchId ? { originChurchName: church?.name } : {}),
     responsiblePerson: itemForm.responsiblePerson || undefined,
     feitioDate: itemForm.feitioDate || undefined,
-    feitioDateEnd: undefined,
+    // The form shows only the start of the feitio: without it, the end goes too.
+    ...(itemForm.feitioDate ? {} : { feitioDateEnd: undefined }),
     notes: itemForm.notes.trim(),
   };
 }

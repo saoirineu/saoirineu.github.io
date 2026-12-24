@@ -45,6 +45,7 @@ por `RoleGate`. Isso so organiza a interface: quem protege os dados sao as regra
 - Acesso ao Firestore deve ficar em `frontend/src/lib/`.
 - Páginas devem orquestrar query, mutation e composicao visual; mapeamentos e trechos grandes de JSX devem ser extraidos para modulos vizinhos.
 - Normalizacao de documentos e remocao de `undefined` devem reutilizar `frontend/src/lib/firestoreData.ts`.
+- Ao gravar uma edicao com `updateDoc()`, passe os campos por `deleteEmptied()` (no mesmo arquivo): um campo presente mas `undefined` foi esvaziado no formulario e e apagado do documento; um campo ausente fica como estava. Por isso o formulario deve deixar de fora o que nao mostra.
 - A interface existe em portugues, ingles, espanhol e italiano; cada pagina tem seu objeto de textos por lingua (`copy`). So as duas paginas de administracao de eventos estao apenas em portugues. O estilo segue Tailwind utilitario.
 - Os dados sao lidos quando a pagina abre e depois de cada gravacao. Nada se atualiza sozinho quando outra pessoa grava.
 

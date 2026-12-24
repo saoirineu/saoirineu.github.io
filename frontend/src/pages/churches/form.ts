@@ -54,10 +54,21 @@ function incrementUsage(map: Map<string, ChurchUsageStats>, id: string, field: k
   map.set(id, current);
 }
 
-export function buildChurchPayload(form: ChurchFormState): ChurchInput {
-  const latNum = form.lat.trim() ? Number(form.lat) : undefined;
-  const lngNum = form.lng.trim() ? Number(form.lng) : undefined;
+/**
+ * The coordinates as typed. An emptied one is there but undefined, and updateChurch() removes
+ * it; text that is not a number is left out, so that the saved one stays.
+ */
+function coordinates(form: ChurchFormState): Pick<ChurchInput, 'lat' | 'lng'> {
+  const typed: Pick<ChurchInput, 'lat' | 'lng'> = {};
+  for (const key of ['lat', 'lng'] as const) {
+    const text = form[key].trim();
+    if (!text) typed[key] = undefined;
+    else if (Number.isFinite(Number(text))) typed[key] = Number(text);
+  }
+  return typed;
+}
 
+export function buildChurchPayload(form: ChurchFormState): ChurchInput {
   return {
     name: form.name.trim(),
     city: form.city.trim() || undefined,
@@ -70,8 +81,7 @@ export function buildChurchPayload(form: ChurchFormState): ChurchInput {
     leaderEmail: form.leaderEmail.trim() || undefined,
     churchEmail: form.churchEmail.trim() || undefined,
     observations: form.observations.trim() || undefined,
-    lat: Number.isFinite(latNum) ? latNum : undefined,
-    lng: Number.isFinite(lngNum) ? lngNum : undefined
+    ...coordinates(form)
   };
 }
 

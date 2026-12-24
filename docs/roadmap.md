@@ -22,7 +22,6 @@ What to fix and build next, from a review of the code and the docs on 2026-12-22
 | --- | --- | --- |
 | 4 | A refused registration keeps its place | S |
 | 5 | Closing an event hides it from the people registered | M |
-| 6 | Emptying an optional field does not save | S |
 | 7 | The "who initiated me" suggestions are always empty for members | S |
 | 8 | What the leader writes is not shown to anyone | S |
 | 40 | Renaming a room type loses the registrations already made for it | M |
@@ -42,17 +41,6 @@ need it most. Reproduced on the emulator.
 
 *Fix:* let the rules serve `closed` events too, and have the page show the registration without
 the form. Until then, leave an event published until it is over.
-
-### 6. Emptying an optional field
-
-`updateChurch()` ([works.ts](../frontend/src/lib/works.ts)) and `updateEvent()`
-([events.ts](../frontend/src/lib/events.ts)) drop empty values instead of deleting the field.
-The page says "saved" and the old value stays. It matters most for a church leader's email,
-which keeps receiving transfer confirmations. `updateStock()`, `updateItem()` and
-`updateTransaction()` in [sacrament.ts](../frontend/src/lib/sacrament.ts) follow the same
-pattern. Found by reading.
-
-*Fix:* write `deleteField()` for a field the form emptied, as `updateDonation()` does.
 
 ### 7. "Who initiated me"
 

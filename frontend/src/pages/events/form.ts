@@ -176,17 +176,19 @@ export function buildEventInput(values: EventFormValues): EventInput {
     status: values.status,
     kind: values.kind,
     capacityMode: values.capacityMode,
-    totalSlots: values.capacityMode === 'total' ? toNumber(values.totalSlots) : undefined,
-    rooms:
-      values.capacityMode === 'rooms'
-        ? values.rooms.map(room => ({
+    // Only the mode's own field: updateEvent() removes one that is undefined, and the other
+    // mode's stays saved, for an event that goes back to it.
+    ...(values.capacityMode === 'rooms'
+      ? {
+          rooms: values.rooms.map(room => ({
             name: room.name.trim(),
             capacity: toNumber(room.capacity),
             pricePerPlace: toOptionalRate(room.pricePerPlace),
             mealsIncluded: room.mealsIncluded,
             linenIncluded: room.linenIncluded
           }))
-        : undefined,
+        }
+      : { totalSlots: toNumber(values.totalSlots) }),
     cautionDepositRate: toNumber(values.cautionDepositPercent) / 100,
     payment: {
       beneficiary: values.paymentBeneficiary.trim() || undefined,

@@ -20,6 +20,7 @@ import {
   asOptionalTimestamp,
   asRecord,
   asStringArray,
+  deleteEmptied,
   removeUndefinedDeep,
 } from './firestoreData';
 
@@ -230,18 +231,19 @@ export async function createStock(data: Omit<SacramentStock, 'id'>): Promise<str
   return ref.id;
 }
 
+// In these updates a field there but undefined is removed, and one left out keeps its saved value.
+
 export async function updateStock(
   id: string,
   data: Partial<Omit<SacramentStock, 'id'>>,
 ): Promise<void> {
-  // An empty list unlinks the stock from every church; undefined leaves the links as they are.
+  // An empty list unlinks the stock from every church.
   const unlink = data.churchIds?.length === 0;
-  await updateDoc(doc(stocksRef, id), removeUndefinedDeep({
-    ...data,
-    churchIds: unlink ? deleteField() : data.churchIds,
-    churchNames: unlink ? deleteField() : data.churchNames,
+  await updateDoc(doc(stocksRef, id), {
+    ...deleteEmptied(data),
+    ...(unlink ? { churchIds: deleteField(), churchNames: deleteField() } : {}),
     updatedAt: serverTimestamp(),
-  }));
+  });
 }
 
 export async function fetchItems(stockId: string): Promise<SacramentItem[]> {
@@ -277,7 +279,7 @@ export async function updateItem(
   id: string,
   data: Partial<Omit<SacramentItem, 'id'>>,
 ): Promise<void> {
-  await updateDoc(doc(itemsRef, id), removeUndefinedDeep({ ...data, updatedAt: serverTimestamp() }));
+  await updateDoc(doc(itemsRef, id), { ...deleteEmptied(data), updatedAt: serverTimestamp() });
 }
 
 /**
@@ -373,7 +375,7 @@ export async function updateTransaction(
   id: string,
   data: Partial<Omit<SacramentTransaction, 'id' | 'createdBy' | 'createdAt'>>,
 ): Promise<void> {
-  await updateDoc(doc(transactionsRef, id), removeUndefinedDeep({ ...data }));
+  await updateDoc(doc(transactionsRef, id), deleteEmptied(data));
 }
 
 export async function deleteTransaction(id: string): Promise<void> {
