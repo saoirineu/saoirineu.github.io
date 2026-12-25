@@ -2,9 +2,9 @@ import { useState } from 'react';
 
 import { InfoTooltip } from '../../components/InfoTooltip';
 import type { EventLocale, EventRecord } from '../../lib/events';
-import { calculateEventCautionDeposit, type EventContributionBreakdown } from '../../lib/eventRegistrations';
+import { calculateEventCautionDeposit, type EventContributionBreakdown, type EventRegistrationRecord } from '../../lib/eventRegistrations';
 import type { RegistrationCopy } from './registrationCopy';
-import { formatCurrency, localized, type RegistrationOutcome } from './registrationSummary';
+import { formatCurrency, interviewNote, localized, registrationOutcome, type RegistrationOutcome } from './registrationSummary';
 
 // The parts an event's page shows both with the form and without it (SentRegistration).
 
@@ -12,7 +12,11 @@ const good = 'border-emerald-200 bg-emerald-50 text-emerald-900';
 const waiting = 'border-amber-200 bg-amber-50 text-amber-900';
 const bad = 'border-rose-200 bg-rose-50 text-rose-900';
 
-export function OutcomeBanner({ outcome, copy }: { outcome: RegistrationOutcome; copy: RegistrationCopy }) {
+/** Where the registration stands, with what the leader wrote about the interview. */
+export function OutcomeBanner({ registration, copy }: { registration: EventRegistrationRecord; copy: RegistrationCopy }) {
+  const outcome = registrationOutcome(registration);
+  const note = interviewNote(registration);
+  if (!outcome) return null;
   const banner: Record<RegistrationOutcome, { text: string; className: string }> = {
     confirmed: { text: copy.outcomeFullyApproved, className: good },
     rejected: { text: copy.outcomeRejected, className: bad },
@@ -24,6 +28,12 @@ export function OutcomeBanner({ outcome, copy }: { outcome: RegistrationOutcome;
     <div className={`rounded-2xl border px-4 py-3 text-sm leading-6 ${banner[outcome].className}`}>
       <div className="font-semibold">{copy.outcomeStatusTitle}</div>
       <p className="mt-1">{banner[outcome].text}</p>
+      {note ? (
+        <div className="mt-3 border-t border-amber-200 pt-3">
+          <div className="font-semibold">{copy.interviewNoteTitle}</div>
+          <p className="mt-1 whitespace-pre-line break-words">{note}</p>
+        </div>
+      ) : null}
     </div>
   );
 }

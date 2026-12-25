@@ -1,6 +1,7 @@
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { formatDateTime } from '../lib/dateFormat';
 import { fetchEvent, type EventLocale, type EventMembership } from '../lib/events';
 import {
   deleteEventRegistration,
@@ -89,6 +90,25 @@ function blockedReviewBadge(registration: EventRegistrationRecord) {
     <span className="inline-flex rounded-full border border-rose-200 bg-rose-50 px-2 py-1 text-xs font-medium text-rose-800">
       Link não enviado: indicou o próprio e-mail como dirigente
     </span>
+  );
+}
+
+function leaderComments(registration: EventRegistrationRecord) {
+  if (!registration.leaderComments?.length) return null;
+  return (
+    <div className="mt-3 rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
+      <h3 className="text-xs font-medium text-slate-500">Comentários do dirigente</h3>
+      <ul className="mt-1 space-y-2">
+        {registration.leaderComments.map(({ text, at, forPerson }, index) => (
+          <li key={index}>
+            <p className="whitespace-pre-line break-words">{text}</p>
+            <p className="text-xs text-slate-500">
+              {[at ? formatDateTime(at, 'pt') : '', forPerson ? 'escrito para a pessoa, que o recebe por e-mail' : ''].filter(Boolean).join(' · ')}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -251,6 +271,7 @@ export default function EventRegistrationsAdminPage() {
                 ) : null}
               </div>
             </div>
+            {leaderComments(registration)}
           </article>
         ))}
       </div>

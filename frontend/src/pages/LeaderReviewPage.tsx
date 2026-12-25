@@ -3,6 +3,7 @@ import { useParams, useSearchParams } from 'react-router-dom';
 
 import {
   fetchLeaderView,
+  refusalReason,
   submitLeaderResponse,
   type LeaderView,
   type InterviewOutcome,
@@ -66,7 +67,20 @@ type LeaderCopy = {
   respRecorded: string;
   outcomeRecorded: string;
   commentRecorded: string;
+  commentsHint: string;
+  emailedToPerson: string;
+  /** The text to the person about the interview, sent with the request for it. */
+  noteLabel: string;
+  noteHint: string;
+  noteSent: string;
+  writeToPerson: string;
+  send: string;
+  cancel: string;
+  errTooMany: string;
 };
+
+/** leaderRespond cuts a comment here. */
+const MAX_COMMENT_LENGTH = 2000;
 
 const localeTag: Record<SiteLocale, string> = { pt: 'pt-PT', en: 'en-GB', es: 'es-ES', it: 'it-IT' };
 
@@ -83,7 +97,7 @@ const copyByLocale: Record<SiteLocale, LeaderCopy> = {
       'A pessoa indicada acima pediu para participar do evento{event} e declarou fazer referência à sua igreja/centro.\n' +
       'Se você conhece esta pessoa e assume a responsabilidade de fazê-la participar do evento, pode clicar em "Aprovar".\n' +
       'Se acha mais oportuno não a fazer participar, pode clicar em "Rejeitar".\n' +
-      'Se for a primeira vez que ela participa de um trabalho espiritual ou você não a conhece, pode indicar-lhe que faça uma entrevista de conhecimento com alguém de referência da sua igreja para depois decidir se a faz participar ou não. Nesse caso, clique em "Necessária entrevista de conhecimento" e indique nos comentários como fazer essa entrevista.',
+      'Se for a primeira vez que ela participa de um trabalho espiritual ou você não a conhece, pode indicar-lhe que faça uma entrevista de conhecimento com alguém de referência da sua igreja para depois decidir se a faz participar ou não. Nesse caso, clique em "Necessária entrevista de conhecimento" e escreva como fazer essa entrevista: a pessoa recebe o seu texto por e-mail.',
     yourDecision: 'Sua decisão',
     decApproved: 'Aprovado', decApprovedInterview: 'Aprovado — entrevista necessária na primeira vez',
     decApprovedPsychologist: 'Aprovado — entrevista com psicólogo necessária', decRejected: 'Rejeitado', decPending: 'Pendente',
@@ -97,7 +111,16 @@ const copyByLocale: Record<SiteLocale, LeaderCopy> = {
     commentsTitle: 'Comentários / observações', noComments: 'Nenhum comentário ainda.',
     addCommentLabel: 'Adicionar um comentário', addComment: 'Adicionar comentário',
     respRecorded: 'Resposta registrada: {x}.', outcomeRecorded: 'Resultado pós-entrevista registrado: {x}.',
-    commentRecorded: 'Comentário registrado.'
+    commentRecorded: 'Comentário registrado.',
+    commentsHint: 'Os organizadores do evento leem estes comentários. A pessoa só recebe por e-mail o que você escreve para a entrevista.',
+    emailedToPerson: 'para a pessoa, por e-mail',
+    noteLabel: 'Como fazer a entrevista',
+    noteHint: '{name} recebe este texto por e-mail, com o pedido da entrevista. Diga com quem falar e como.',
+    noteSent: 'A pessoa receberá o seu texto por e-mail.',
+    writeToPerson: 'Escrever à pessoa sobre a entrevista',
+    send: 'Enviar',
+    cancel: 'Cancelar',
+    errTooMany: 'Você já respondeu muitas vezes a esta inscrição hoje. Tente de novo amanhã.'
   },
   en: {
     leaderReview: 'Leader review', language: 'Language', loading: 'Loading registration...',
@@ -111,7 +134,7 @@ const copyByLocale: Record<SiteLocale, LeaderCopy> = {
       'The person indicated above has asked to take part in the event{event} and has declared that they refer to your church/center.\n' +
       'If you know this person and take responsibility for having them attend the event, you can click "Approve".\n' +
       'If you think it is more appropriate not to have them attend, you can click "Reject".\n' +
-      'If it is their first time taking part in a spiritual work, or you do not know them, you can ask them to have an introductory interview with a reference person from your church before deciding whether to have them attend. In that case, click "Introductory interview required" and indicate in the comments how to arrange this interview.',
+      'If it is their first time taking part in a spiritual work, or you do not know them, you can ask them to have an introductory interview with a reference person from your church before deciding whether to have them attend. In that case, click "Introductory interview required" and write how to arrange this interview: the person receives your text by email.',
     yourDecision: 'Your decision', decApproved: 'Approved',
     decApprovedInterview: 'Approved — interview required for first-timers', decApprovedPsychologist: 'Approved — psychologist interview required',
     decRejected: 'Rejected', decPending: 'Pending', lastDecision: 'Last decision recorded {date}.',
@@ -124,7 +147,16 @@ const copyByLocale: Record<SiteLocale, LeaderCopy> = {
     approvePsychologist: 'Interview with a psychologist required.', reject: 'Reject', saving: 'Saving…',
     commentsTitle: 'Comments / observations', noComments: 'No comments yet.', addCommentLabel: 'Add a comment',
     addComment: 'Add comment', respRecorded: 'Response recorded: {x}.',
-    outcomeRecorded: 'Post-interview outcome recorded: {x}.', commentRecorded: 'Comment recorded.'
+    outcomeRecorded: 'Post-interview outcome recorded: {x}.', commentRecorded: 'Comment recorded.',
+    commentsHint: 'The event\'s organizers read these comments. The person is emailed only what you write for the interview.',
+    emailedToPerson: 'to the person, by email',
+    noteLabel: 'How to arrange the interview',
+    noteHint: '{name} receives this text by email, with the request for the interview. Say who to contact, and how.',
+    noteSent: 'The person will receive your text by email.',
+    writeToPerson: 'Write to the person about the interview',
+    send: 'Send',
+    cancel: 'Cancel',
+    errTooMany: 'You have answered this registration too many times today. Try again tomorrow.'
   },
   es: {
     leaderReview: 'Revisión del dirigente', language: 'Idioma', loading: 'Cargando inscripción...',
@@ -138,7 +170,7 @@ const copyByLocale: Record<SiteLocale, LeaderCopy> = {
       'La persona indicada arriba ha pedido participar en el evento{event} y ha declarado que hace referencia a tu iglesia/centro.\n' +
       'Si conoces a esta persona y asumes la responsabilidad de hacerla participar en el evento, puedes hacer clic en "Aprobar".\n' +
       'Si crees que es más oportuno no hacerla participar, puedes hacer clic en "Rechazar".\n' +
-      'Si es la primera vez que participa en un trabajo espiritual o no la conoces, puedes indicarle que haga una entrevista de conocimiento con alguien de referencia de tu iglesia para luego decidir si la haces participar o no. En ese caso, haz clic en "Entrevista de conocimiento requerida" e indica en los comentarios cómo hacer esta entrevista.',
+      'Si es la primera vez que participa en un trabajo espiritual o no la conoces, puedes indicarle que haga una entrevista de conocimiento con alguien de referencia de tu iglesia para luego decidir si la haces participar o no. En ese caso, haz clic en "Entrevista de conocimiento requerida" y escribe cómo hacer esta entrevista: la persona recibe tu texto por correo.',
     yourDecision: 'Tu decisión', decApproved: 'Aprobado',
     decApprovedInterview: 'Aprobado — entrevista requerida la primera vez',
     decApprovedPsychologist: 'Aprobado — entrevista con psicólogo requerida', decRejected: 'Rechazado',
@@ -151,7 +183,16 @@ const copyByLocale: Record<SiteLocale, LeaderCopy> = {
     approvePsychologist: 'Se requiere entrevista con psicólogo.', reject: 'Rechazar', saving: 'Guardando…',
     commentsTitle: 'Comentarios / observaciones', noComments: 'Aún no hay comentarios.',
     addCommentLabel: 'Añadir un comentario', addComment: 'Añadir comentario', respRecorded: 'Respuesta registrada: {x}.',
-    outcomeRecorded: 'Resultado tras la entrevista registrado: {x}.', commentRecorded: 'Comentario registrado.'
+    outcomeRecorded: 'Resultado tras la entrevista registrado: {x}.', commentRecorded: 'Comentario registrado.',
+    commentsHint: 'Los organizadores del evento leen estos comentarios. La persona solo recibe por correo lo que escribes para la entrevista.',
+    emailedToPerson: 'a la persona, por correo',
+    noteLabel: 'Cómo hacer la entrevista',
+    noteHint: '{name} recibe este texto por correo, con la solicitud de la entrevista. Indica con quién hablar y cómo.',
+    noteSent: 'La persona recibirá tu texto por correo.',
+    writeToPerson: 'Escribir a la persona sobre la entrevista',
+    send: 'Enviar',
+    cancel: 'Cancelar',
+    errTooMany: 'Ya has respondido demasiadas veces a esta inscripción hoy. Inténtalo de nuevo mañana.'
   },
   it: {
     leaderReview: 'Revisione del dirigente', language: 'Lingua', loading: 'Caricamento iscrizione...',
@@ -165,7 +206,7 @@ const copyByLocale: Record<SiteLocale, LeaderCopy> = {
       'La persona sopra indicata ha chiesto di partecipare all\'evento{event} e ha dichiarato di fare riferimento alla vostra chiesa/centro.\n' +
       'Se conosci questa persona e ti assumi la responsabilità di farla partecipare all\'evento puoi cliccare su "Approva".\n' +
       'Se credi sia più opportuno non farla partecipare puoi cliccare su "Rifiuta".\n' +
-      'Se è la prima volta che partecipa a un lavoro spirituale o non la conosci, puoi indicarle di fare un colloquio conoscitivo con qualcuno di riferimento della tua chiesa per poi decidere se farla partecipare o meno. In questo caso, clicca su "Necessario colloquio conoscitivo" e indica nei commenti come fare questo colloquio.',
+      'Se è la prima volta che partecipa a un lavoro spirituale o non la conosci, puoi indicarle di fare un colloquio conoscitivo con qualcuno di riferimento della tua chiesa per poi decidere se farla partecipare o meno. In questo caso, clicca su "Necessario colloquio conoscitivo" e scrivi come fare questo colloquio: la persona riceve il tuo testo per email.',
     yourDecision: 'La tua decisione', decApproved: 'Approvato',
     decApprovedInterview: 'Approvato — colloquio necessario la prima volta',
     decApprovedPsychologist: 'Approvato — colloquio con psicologo necessario', decRejected: 'Rifiutato', decPending: 'In sospeso',
@@ -178,7 +219,16 @@ const copyByLocale: Record<SiteLocale, LeaderCopy> = {
     approvePsychologist: 'Necessario colloquio con psicologo.', reject: 'Rifiuta', saving: 'Salvataggio…',
     commentsTitle: 'Commenti / osservazioni', noComments: 'Nessun commento ancora.',
     addCommentLabel: 'Aggiungi un commento', addComment: 'Aggiungi commento', respRecorded: 'Risposta registrata: {x}.',
-    outcomeRecorded: 'Esito post-colloquio registrato: {x}.', commentRecorded: 'Commento registrato.'
+    outcomeRecorded: 'Esito post-colloquio registrato: {x}.', commentRecorded: 'Commento registrato.',
+    commentsHint: 'Gli organizzatori dell\'evento leggono questi commenti. Alla persona arriva per email solo ciò che scrivi per il colloquio.',
+    emailedToPerson: 'alla persona, per email',
+    noteLabel: 'Come fare il colloquio',
+    noteHint: '{name} riceve questo testo per email, con la richiesta del colloquio. Indica chi contattare e come.',
+    noteSent: 'La persona riceverà il tuo testo per email.',
+    writeToPerson: 'Scrivi alla persona sul colloquio',
+    send: 'Invia',
+    cancel: 'Annulla',
+    errTooMany: 'Hai già risposto troppe volte a questa iscrizione oggi. Riprova domani.'
   }
 };
 
@@ -216,6 +266,9 @@ export default function LeaderReviewPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [comment, setComment] = useState('');
+  // The text to the person about the interview.
+  const [note, setNote] = useState('');
+  const [isWritingNote, setIsWritingNote] = useState(false);
   const [submitting, setSubmitting] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState('');
   const [feedback, setFeedback] = useState('');
@@ -256,16 +309,22 @@ export default function LeaderReviewPage() {
     try {
       const next = await submitLeaderResponse({ id, token, eventId, ...args });
       setData(next);
-      if (args.comment) setComment('');
+      if (args.decision || args.interviewOutcome) {
+        setNote('');
+        setIsWritingNote(false);
+      } else {
+        setComment('');
+      }
       setFeedback(
         args.decision
-          ? copy.respRecorded.replace('{x}', decisionLabel(args.decision, copy))
+          ? [copy.respRecorded.replace('{x}', decisionLabel(args.decision, copy)), args.comment && copy.noteSent].filter(Boolean).join(' ')
           : args.interviewOutcome
             ? copy.outcomeRecorded.replace('{x}', args.interviewOutcome === 'approved' ? copy.decApproved : copy.decRejected)
             : copy.commentRecorded
       );
     } catch (error) {
-      setSubmitError(error instanceof Error ? error.message : copy.errSubmit);
+      if (refusalReason(error) === 'rate-limited') setSubmitError(copy.errTooMany);
+      else setSubmitError(error instanceof Error ? error.message : copy.errSubmit);
     } finally {
       setSubmitting(null);
     }
@@ -309,6 +368,7 @@ export default function LeaderReviewPage() {
         ? copy.modeSpiritual
         : '—';
   const review = registrationReviewLabelsByLocale[locale];
+  const awaitsInterview = data.interview?.status === 'awaiting';
   const works = data.selectedWorkLabels ?? data.selectedWorks;
   // The event's name in the page's language, else in any it has; without one the sentence
   // still reads ("…to take part in the event and…").
@@ -371,7 +431,7 @@ export default function LeaderReviewPage() {
       </section>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-3">
           <h2 className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-500">{copy.yourDecision}</h2>
           <span className={`inline-flex rounded-full border px-3 py-1 text-xs font-medium ${decisionBadgeClasses(data.leaderApproval)}`}>
             {decisionLabel(data.leaderApproval, copy)}
@@ -402,7 +462,7 @@ export default function LeaderReviewPage() {
           </div>
         ) : null}
 
-        {data.interview?.status === 'awaiting' ? (
+        {awaitsInterview ? (
           <div className="space-y-2">
             <p className="text-sm text-slate-600">{copy.recordOutcome}</p>
             <div className="flex flex-wrap gap-2">
@@ -438,9 +498,10 @@ export default function LeaderReviewPage() {
               type="button"
               className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-medium text-amber-800 hover:bg-amber-100 disabled:opacity-60"
               disabled={submitting !== null}
-              onClick={() => handleSubmit('approved-interview', { decision: 'approved-interview' })}
+              aria-expanded={isWritingNote}
+              onClick={() => setIsWritingNote(true)}
             >
-              {submitting === 'approved-interview' ? copy.saving : copy.approveInterview}
+              {copy.approveInterview}
             </button>
             <button
               type="button"
@@ -452,18 +513,68 @@ export default function LeaderReviewPage() {
             </button>
           </div>
         )}
+
+        {isWritingNote ? (
+          <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3">
+            <label className="block text-sm font-medium text-amber-900" htmlFor="interview-note">{copy.noteLabel}</label>
+            <p id="interview-note-hint" className="text-xs leading-5 text-amber-800">{copy.noteHint.replace('{name}', data.firstName)}</p>
+            <textarea
+              id="interview-note"
+              aria-describedby="interview-note-hint"
+              autoFocus
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+              rows={4}
+              maxLength={MAX_COMMENT_LENGTH}
+              value={note}
+              onChange={event => setNote(event.target.value)}
+            />
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className="rounded-lg border border-amber-300 bg-amber-100 px-4 py-2 text-sm font-medium text-amber-900 hover:bg-amber-200 disabled:opacity-60"
+                // Asking for the interview needs no text; writing again about one already asked for does.
+                disabled={submitting !== null || (awaitsInterview && !note.trim())}
+                onClick={() => handleSubmit('interview', {
+                  decision: awaitsInterview && data.interview?.required === 'psychologist' ? 'approved-psychologist' : 'approved-interview',
+                  comment: note.trim() || undefined
+                })}
+              >
+                {submitting === 'interview' ? copy.saving : copy.send}
+              </button>
+              <button
+                type="button"
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-60"
+                disabled={submitting !== null}
+                onClick={() => setIsWritingNote(false)}
+              >
+                {copy.cancel}
+              </button>
+            </div>
+          </div>
+        ) : awaitsInterview ? (
+          <button
+            type="button"
+            className="py-1 text-left text-sm font-medium text-blue-700 underline"
+            onClick={() => setIsWritingNote(true)}
+          >
+            {copy.writeToPerson}
+          </button>
+        ) : null}
       </section>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
         <h2 className="text-sm font-semibold uppercase tracking-[0.2em] text-slate-500">{copy.commentsTitle}</h2>
+        <p className="text-xs leading-5 text-slate-500">{copy.commentsHint}</p>
         <ul className="space-y-2">
           {(data.leaderComments ?? []).length === 0 ? (
             <li className="text-sm text-slate-500">{copy.noComments}</li>
           ) : (
             (data.leaderComments ?? []).map((entry, index) => (
               <li key={`${entry.at ?? index}-${index}`} className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
-                <div className="text-xs text-slate-500">{entry.at ? formatDateTime(entry.at, locale) : '—'}</div>
-                <div className="whitespace-pre-line">{entry.text}</div>
+                <div className="text-xs text-slate-500">
+                  {entry.at ? formatDateTime(entry.at, locale) : '—'}{entry.forPerson ? ` · ${copy.emailedToPerson}` : ''}
+                </div>
+                <div className="whitespace-pre-line break-words">{entry.text}</div>
               </li>
             ))
           )}
@@ -474,6 +585,7 @@ export default function LeaderReviewPage() {
             id="leader-comment"
             className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
             rows={3}
+            maxLength={MAX_COMMENT_LENGTH}
             value={comment}
             onChange={event => setComment(event.target.value)}
           />

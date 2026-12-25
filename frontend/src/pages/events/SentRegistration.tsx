@@ -2,7 +2,7 @@ import type { EventLocale, EventRecord } from '../../lib/events';
 import type { EventRegistrationRecord } from '../../lib/eventRegistrations';
 import type { RegistrationCopy } from './registrationCopy';
 import { ContributionCard, EventResourcesCard, OutcomeBanner } from './RegistrationParts';
-import { localized, registrationOutcome, registrationSummary, type SummaryRow } from './registrationSummary';
+import { localized, registrationSummary, type SummaryRow } from './registrationSummary';
 
 const headingClass = 'text-sm font-semibold uppercase tracking-[0.2em] text-slate-500';
 
@@ -36,7 +36,6 @@ export function SentRegistration({ event, registration, intro, documentUrls, loc
   copy: RegistrationCopy;
 }) {
   const { participation, works, personal } = registrationSummary(event, registration, copy, locale);
-  const outcome = registrationOutcome(registration);
   const documents = [
     { label: copy.paymentProof, name: registration.paymentProofName, url: documentUrls.paymentProof },
     { label: copy.consentDocument, name: registration.consentDocumentName, url: documentUrls.consentDocument }
@@ -49,7 +48,7 @@ export function SentRegistration({ event, registration, intro, documentUrls, loc
         <p className="text-sm text-slate-600">{intro}</p>
       </header>
 
-      {outcome ? <OutcomeBanner outcome={outcome} copy={copy} /> : null}
+      <OutcomeBanner registration={registration} copy={copy} />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.1fr),minmax(0,0.9fr)]">
         <section className="space-y-8 rounded-[28px] border border-slate-200 bg-white p-5 shadow-sm sm:p-6">

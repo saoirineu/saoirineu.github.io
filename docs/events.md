@@ -67,7 +67,7 @@ The rules take a registration, or a correction of one, only while the event is `
 | 1. The person submits | The files are uploaded under the new registration's id, then the registration is written as `pending`. If the write fails, the files are deleted | `createEventRegistration()` in [eventRegistrations.ts](../frontend/src/lib/eventRegistrations.ts) |
 | 2. The leader is emailed | A link signed for that registration and that leader's address, in the person's language. If the person corrects the address before anyone has answered, the new address gets its own link | `onEventRegistration`, `onRegistrationLeaderChange` |
 | 3a. The leader approves | `leaderApproval: 'approved'`. The person is told, any consent sent with the registration becomes approved, and the administration is asked to check the payment | `leaderRespond` |
-| 3b. The leader asks for an interview | `leaderApproval: 'approved-interview'`, `interview.status: 'awaiting'`. The person is told to contact their centre. The leader records the outcome later, through the same link. It counts as their answer, and the registration goes on as in 3a or 3c | `leaderRespond` |
+| 3b. The leader asks for an interview | `leaderApproval: 'approved-interview'`, `interview.status: 'awaiting'`. The person is told to contact their centre, with what the leader writes on how to do the interview. The leader records the outcome later, through the same link. It counts as their answer, and the registration goes on as in 3a or 3c | `leaderRespond` |
 | 3c. The leader refuses | `leaderApproval: 'rejected'`. The person is told | `leaderRespond` |
 | 4. The payment is approved | `paymentApproval: 'approved'`, by the administration's link or by an event admin | `paymentRespond`, or the registrations page |
 | 5. Both have approved | The status becomes `approved` and the person gets the final confirmation | `onRegistrationBothApproved` |
@@ -75,6 +75,12 @@ The rules take a registration, or a correction of one, only while the event is `
 The functions are in [functions/src/index.ts](../functions/src/index.ts). The leader's choices
 are worked out in [leaderDecision.ts](../functions/src/leaderDecision.ts), which has unit
 tests. It also accepts `approved-psychologist`, but the leader's page no longer offers it.
+
+**What the leader writes.** Pressing "Introductory interview required" opens a box for the
+instructions. The text goes to the person in that email and on the event's page (`forPerson` in
+`leaderComments`), and until the outcome is recorded the leader can send another. The comments
+box below it is for the event admins and is not emailed. The registrations page shows both,
+including the instructions written as comments before 2026-12-25, which the person never got.
 
 **After a refusal**, by the leader or of the payment, the place is free at once. The status stays
 `pending` until an event admin changes it, so the leader can still change their mind and the
@@ -137,13 +143,14 @@ If they do lead their church, the button sends it to them after asking for a con
 | Email | To | Stops being retried when |
 | --- | --- | --- |
 | Request to review | the leader | the leader has answered, or the address has changed |
-| The leader's decision | the person | the decision changes |
+| The leader's decision, with the instructions for the interview | the person | the decision changes |
 | Payment to check | the administration (one fixed address for every event) | the payment is approved or refused |
 | Final confirmation | the person | the status is no longer `approved` |
 | Someone named themselves as leader | the notice recipients | the mark is removed |
 
 They all go through the mail queue ([email-delivery.md](email-delivery.md)). One person can
-trigger at most five leader requests a day per event, corrected addresses included.
+trigger at most five leader requests a day per event, corrected addresses included, and a leader
+can answer a person's registration at most ten times a day.
 
 ## Contribution
 

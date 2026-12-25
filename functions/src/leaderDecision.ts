@@ -31,6 +31,8 @@ export type LeaderResponsePlan = {
   leaderApproval?: LeaderDecision; // present ⇒ caller also stamps leaderApprovalRespondedAt
   interview?: PlannedInterview;
   terminalApproval: boolean;
+  /** The comment came with the request for an interview: it says how to do it, so the person gets it. */
+  commentForPerson: boolean;
 };
 
 export type LeaderResponseInput = {
@@ -43,7 +45,7 @@ export type LeaderResponseInput = {
 export function computeLeaderResponse(
   input: LeaderResponseInput
 ): { ok: true; plan: LeaderResponsePlan } | { ok: false; error: LeaderResponseError } {
-  const plan: LeaderResponsePlan = { terminalApproval: false };
+  const plan: LeaderResponsePlan = { terminalApproval: false, commentForPerson: false };
   let touched = input.hasComment;
 
   // Phase 1: the reference church's initial decision.
@@ -80,5 +82,6 @@ export function computeLeaderResponse(
   }
 
   if (!touched) return { ok: false, error: 'empty' };
+  plan.commentForPerson = input.hasComment && plan.interview?.status === 'awaiting';
   return { ok: true, plan };
 }

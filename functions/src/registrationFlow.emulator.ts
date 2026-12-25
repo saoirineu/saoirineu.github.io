@@ -131,7 +131,7 @@ async function edit(fields: Record<string, unknown>) {
 
 const registration = async () => (await ref.get()).data() ?? {};
 
-const answer = async (link: Link, response: { decision?: string; interviewOutcome?: string }) => {
+const answer = async (link: Link, response: { decision?: string; interviewOutcome?: string; comment?: string }) => {
   await leaderRespond.run({ data: { ...link, ...response } } as never);
   await settle();
 };
@@ -209,6 +209,51 @@ test('refused after an interview, the person is told and no payment is asked for
   await answer(link, { interviewOutcome: 'rejected' });
   assert.deepEqual(newMail(), ['anna@example.com: Iscrizione rifiutata — Lavori']);
   assert.equal((await registration()).leaderApproval, 'rejected');
+});
+
+test('what the leader writes with the request for an interview reaches the person, and only that', async () => {
+  await register();
+  const link = linkSentTo(LEADER);
+  newMail();
+
+  await answer(link, { comment: 'Non lo conosco.' });
+  assert.deepEqual(newMail(), []);
+
+  await answer(link, { decision: 'approved-interview', comment: ' Chiama Bruno,\nla sera. ' });
+  assert.match(inbox[0].text, /fare il colloquio\.\n\nIndicazioni del dirigente per il colloquio:\n\nChiama Bruno,\nla sera\.\n\n─/);
+  assert.doesNotMatch(inbox[0].text, /conosco\./);
+  assert.deepEqual(newMail(), ['anna@example.com: Iscrizione in sospeso — Lavori']);
+
+  // While the interview is awaited, asking for it again sends the new text.
+  await answer(link, { decision: 'approved-interview', comment: 'Domenica alle 10.' });
+  assert.match(inbox[0].text, /colloquio:\n\nDomenica alle 10\.\n\n─/);
+  newMail();
+
+  await answer(link, { interviewOutcome: 'approved', comment: 'È andata bene.' });
+  assert.equal(inbox.some(mail => mail.text.includes('andata bene')), false);
+
+  const { leaderComments } = (await leaderView.run({ data: link } as never)) as { leaderComments: { text: string; forPerson: boolean }[] };
+  assert.deepEqual(leaderComments.map(({ text, forPerson }) => [text, forPerson]), [
+    ['Non lo conosco.', false],
+    ['Chiama Bruno,\nla sera.', true],
+    ['Domenica alle 10.', true],
+    ['È andata bene.', false]
+  ]);
+});
+
+test('one registration cannot make the portal write to a person more than ten times a day', async () => {
+  await register();
+  const link = linkSentTo(LEADER);
+  newMail();
+  for (let i = 0; i < 10; i += 1) await answer(link, { decision: 'approved-interview', comment: `Testo ${i}` });
+  assert.equal(newMail().length, 10);
+
+  await assert.rejects(async () => answer(link, { decision: 'approved-interview', comment: 'Ancora' }), refusedFor('rate-limited'));
+  assert.deepEqual(newMail(), []);
+  assert.equal((await registration()).leaderComments.length, 10);
+  // A comment for the event admins sends nothing, so it still goes through.
+  await answer(link, { comment: 'Per gli organizzatori' });
+  assert.equal((await registration()).leaderComments.length, 11);
 });
 
 test('a corrected leader address gets a link that works, and the old one stops', async () => {

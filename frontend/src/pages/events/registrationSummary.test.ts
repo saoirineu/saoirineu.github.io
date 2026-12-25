@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { EventRecord } from '../../lib/events';
 import type { EventRegistrationRecord } from '../../lib/eventRegistrations';
 import { registrationCopyByLocale } from './registrationCopy';
-import { registrationOutcome, registrationSummary } from './registrationSummary';
+import { interviewNote, registrationOutcome, registrationSummary } from './registrationSummary';
 
 const label = (text: string) => ({ pt: text, en: text, es: text, it: text });
 
@@ -63,6 +63,24 @@ describe('where a registration stands', () => {
     [{ status: 'archived' }, null]
   ] as const)('%o is %s', (sent, outcome) => {
     expect(registrationOutcome(sent)).toBe(outcome);
+  });
+});
+
+describe('what the leader wrote about the interview', () => {
+  const comment = (text: string, forPerson: boolean) => ({ text, forPerson, at: null });
+  const awaited = { status: 'pending', leaderApproval: 'approved-interview' } as const;
+
+  it('is the last text written for the person, never another comment', () => {
+    const leaderComments = [comment('Lunedì', true), comment('Martedì', true), comment('Non lo conosco', false)];
+    expect(interviewNote({ ...awaited, leaderComments })).toBe('Martedì');
+    expect(interviewNote({ ...awaited, leaderComments: [comment('Non lo conosco', false)] })).toBeUndefined();
+    expect(interviewNote(awaited)).toBeUndefined();
+  });
+
+  it('goes once the interview has an answer', () => {
+    const leaderComments = [comment('Lunedì', true)];
+    expect(interviewNote({ ...awaited, leaderApproval: 'approved', leaderComments })).toBeUndefined();
+    expect(interviewNote({ ...awaited, status: 'rejected', leaderComments })).toBeUndefined();
   });
 });
 

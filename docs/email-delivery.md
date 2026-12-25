@@ -314,6 +314,7 @@ relay takes at most 120 messages an hour for the whole domain. Counters are in
 | Notices of a submitted profile | 5 a day per account |
 | Requests to a leader | 5 a day per account and event |
 | A leader's link sent again by an event admin | 5 a day per registration |
+| A leader's answers, which may carry a text of theirs | 10 a day per person registered and event |
 
 ### Account confirmation
 

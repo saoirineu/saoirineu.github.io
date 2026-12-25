@@ -282,7 +282,8 @@ Uma inscricao. Fonte de verdade: `frontend/src/lib/eventRegistrations.ts`.
 - Decisao do dirigente, so pelo servidor (`leaderRespond`): leaderApproval: `approved` | `approved-interview` |
   `approved-psychologist` (nao mais oferecida) | `rejected`; leaderApprovalRespondedAt; interview: { required:
   `none|standard|psychologist`, status?: `awaiting|approved|rejected`, resolvedAt?, resolvedBy? };
-  leaderComments: [{ text, at }]. O resultado da entrevista muda tambem leaderApproval, para `approved` ou `rejected`
+  leaderComments: [{ text, at, forPerson? }], com `forPerson` nos textos sobre como fazer a entrevista, enviados a
+  pessoa por email (desde 2026-12-25); os outros a pagina mostra so aos `eventadmin`. O resultado da entrevista muda tambem leaderApproval, para `approved` ou `rejected`
   (desde 2026-12-23)
 - leaderReviewBlocked?: `self-nominated`, leaderReviewBlockedAt?: a pessoa indicou o proprio email como dirigente e
   nenhum link foi enviado. So pelo servidor; sai quando o endereco e corrigido ou um `eventadmin` confirma o envio

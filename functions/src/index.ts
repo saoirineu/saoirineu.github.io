@@ -52,6 +52,8 @@ const PAYMENT_ADMIN_EMAIL = 'amministrazione@stellazzurra.org';
 type LeaderComment = {
   text: string;
   at: Timestamp;
+  /** Written with the request for an interview: the person is emailed it. The others are for the event admins. */
+  forPerson?: boolean;
 };
 
 // Leader token is scoped to events/{eventId}/registrations/{registrationId}.
@@ -205,6 +207,14 @@ const applicantOutcomeEmail: Record<LeaderEmailLocale, Record<ApplicantOutcome, 
       body: 'Tu inscripción ha sido rechazada; para más aclaraciones busca tu centro de referencia.',
     },
   },
+};
+
+/** Introduces, at the end of the interview email, what the leader wrote about it. */
+const interviewNoteIntro: Record<LeaderEmailLocale, string> = {
+  it: 'Indicazioni del dirigente per il colloquio:',
+  pt: 'Indicações do dirigente para a entrevista:',
+  en: 'Instructions from the leader for the interview:',
+  es: 'Indicaciones del dirigente para la entrevista:',
 };
 
 // Email to the administration mailbox (payment verification), sent after the reference
@@ -1116,7 +1126,8 @@ function sanitizeRegistrationForLeader(id: string, data: FirebaseFirestore.Docum
     interview: sanitizeInterview(data.interview),
     leaderComments: comments.map(comment => ({
       text: comment.text,
-      at: comment.at instanceof Timestamp ? comment.at.toMillis() : null
+      at: comment.at instanceof Timestamp ? comment.at.toMillis() : null,
+      forPerson: comment.forPerson === true
     }))
   };
 }
@@ -1302,14 +1313,14 @@ export const leaderRespond = onCall(
     const { ref, data } = await loadRegistrationForLeader({ id: payload.id, token: payload.token, eventId: payload.eventId });
     const leaderEmail = typeof data.centerLeaderEmail === 'string' ? data.centerLeaderEmail.trim() : '';
 
-    const trimmedComment = typeof payload.comment === 'string' ? payload.comment.trim() : '';
+    const comment = typeof payload.comment === 'string' ? payload.comment.trim().slice(0, 2000) : '';
     const currentInterview = (data.interview ?? {}) as { required?: unknown };
 
     const result = computeLeaderResponse({
       decision: typeof payload.decision === 'string' ? payload.decision : null,
       interviewOutcome: typeof payload.interviewOutcome === 'string' ? payload.interviewOutcome : null,
       currentInterviewRequired: typeof currentInterview.required === 'string' ? currentInterview.required : null,
-      hasComment: !!trimmedComment
+      hasComment: !!comment
     });
 
     if (!result.ok) {
@@ -1326,12 +1337,15 @@ export const leaderRespond = onCall(
     }
 
     const { plan } = result;
+    // Each answer emails the person, at an address nobody has verified, and may carry the leader's own words.
+    if (plan.leaderApproval && !(await consumeMailAllowance(`leader-answer:${payload.eventId}:${data.userId}`, 10, DAY_MS))) {
+      throw new HttpsError('resource-exhausted', 'This registration was answered too many times today.', { reason: 'rate-limited' });
+    }
+
     const updates: Record<string, unknown> = {};
-    if (trimmedComment) {
-      updates.leaderComments = FieldValue.arrayUnion({
-        text: trimmedComment.slice(0, 2000),
-        at: Timestamp.now()
-      });
+    if (comment) {
+      const entry: LeaderComment = { text: comment, at: Timestamp.now(), ...(plan.commentForPerson ? { forPerson: true } : {}) };
+      updates.leaderComments = FieldValue.arrayUnion(entry);
     }
     if (plan.leaderApproval) {
       updates.leaderApproval = plan.leaderApproval;
@@ -1365,9 +1379,10 @@ export const leaderRespond = onCall(
         const locale = normalizeLeaderEmailLocale(data.locale);
         const message = applicantOutcomeEmail[locale][outcome];
         const subject = subjectWithEvent(message.subject, eventName(await registrationEvent(ref), locale));
+        const text = plan.commentForPerson ? `${message.body}\n\n${interviewNoteIntro[locale]}\n\n${comment}` : message.body;
         try {
           await deliverOrQueue(
-            { to: applicantEmail, subject, text: message.body },
+            { to: applicantEmail, subject, text },
             {
               kind: 'applicant-outcome',
               guard: { type: 'docField', path: ref.path, field: 'leaderApproval', oneOf: [plan.leaderApproval] },

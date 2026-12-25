@@ -75,6 +75,20 @@ test('invalid decision / outcome / empty are rejected', () => {
   assert.equal(empty.ok === false && empty.error, 'empty');
 });
 
+test('only a comment sent with the request for an interview is written for the person', () => {
+  const forPerson = (input: Omit<Parameters<typeof computeLeaderResponse>[0], 'hasComment'>, hasComment = true) => {
+    const result = computeLeaderResponse({ ...input, hasComment });
+    assert.ok(result.ok);
+    return result.plan.commentForPerson;
+  };
+  assert.equal(forPerson({ decision: 'approved-interview' }), true);
+  assert.equal(forPerson({ decision: 'approved-psychologist' }), true);
+  assert.equal(forPerson({ decision: 'approved-interview' }, false), false);
+  assert.equal(forPerson({}), false);
+  assert.equal(forPerson({ decision: 'rejected' }), false);
+  assert.equal(forPerson({ interviewOutcome: 'rejected', currentInterviewRequired: 'standard' }), false);
+});
+
 test('a comment alone is enough (no decision/outcome)', () => {
   const result = computeLeaderResponse({ hasComment: true });
   assert.ok(result.ok);

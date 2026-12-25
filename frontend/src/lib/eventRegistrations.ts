@@ -25,7 +25,7 @@ import {
   type EventMembership,
   type EventRecord
 } from './events';
-import type { LeaderApprovalDecision, RegistrationInterview } from './leaderReview';
+import type { LeaderApprovalDecision, LeaderComment, RegistrationInterview } from './leaderReview';
 import { getUploadContentType, validateUploadFile } from './uploads';
 import { db, storage } from './firebase';
 import {
@@ -295,6 +295,8 @@ export type EventRegistrationRecord = Omit<EventRegistrationInput, 'status'> & {
   leaderApproval?: LeaderApprovalDecision;
   paymentApproval?: 'approved' | 'rejected';
   interview?: RegistrationInterview;
+  /** What the leader wrote. Only what is marked `forPerson` is shown to the person. */
+  leaderComments?: LeaderComment[];
   /** The applicant gave their own address as the leader's, so no review link was sent. */
   leaderReviewBlocked?: 'self-nominated';
 };
@@ -408,6 +410,12 @@ function mapEventInterview(value: unknown): RegistrationInterview | undefined {
   return { required, status: status === 'approved' || status === 'rejected' ? status : 'awaiting' };
 }
 
+function mapLeaderComments(value: unknown): LeaderComment[] {
+  return (Array.isArray(value) ? value.map(asRecord) : []).flatMap(({ text, at, forPerson }) =>
+    typeof text === 'string' && text ? [{ text, at: asOptionalTimestamp(at)?.toDate() ?? null, forPerson: forPerson === true }] : []
+  );
+}
+
 function mapEventRegistration(id: string, eventId: string, value: unknown): EventRegistrationRecord {
   const data = asRecord(value);
   const contribution = asRecord(data.contribution);
@@ -457,6 +465,7 @@ function mapEventRegistration(id: string, eventId: string, value: unknown): Even
     leaderApproval: mapEventLeaderApproval(data.leaderApproval),
     paymentApproval: mapEventPaymentApproval(data.paymentApproval),
     interview: mapEventInterview(data.interview),
+    leaderComments: mapLeaderComments(data.leaderComments),
     leaderReviewBlocked: data.leaderReviewBlocked === 'self-nominated' ? 'self-nominated' : undefined
   };
 }

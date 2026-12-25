@@ -3,6 +3,7 @@ import { httpsCallable } from 'firebase/functions';
 import type { EventMembership } from './events';
 import type { SiteLocale } from './siteLocale';
 import { functions } from './firebase';
+import { asOptionalString, asRecord } from './firestoreData';
 
 // Leader-review client + shared types. Used by the generic events flow
 // (LeaderReviewPage, eventRegistrations); previously lived in europeanGathering.ts.
@@ -23,6 +24,8 @@ export type RegistrationInterview = {
 export type LeaderComment = {
   text: string;
   at: Date | null;
+  /** Written with the request for an interview: the person was emailed it. */
+  forPerson: boolean;
 };
 
 export type LeaderView = {
@@ -63,7 +66,8 @@ export type LeaderView = {
     status: InterviewStatus;
     resolvedAt: number | null;
   } | null;
-  leaderComments: Array<{ text: string; at: number | null }>;
+  /** `forPerson` is missing from views served before 2026-12-25. */
+  leaderComments: Array<{ text: string; at: number | null; forPerson?: boolean }>;
 };
 
 const leaderViewCallable = httpsCallable<{ id: string; token: string; eventId?: string }, LeaderView>(
@@ -80,6 +84,11 @@ const resendLeaderReviewCallable = httpsCallable<
   { id: string; eventId: string; address: string; confirmSelfNominated?: boolean },
   { status: 'sent' | 'queued'; email: string }
 >(functions, 'resendLeaderReviewCallable');
+
+/** Why one of these functions refused, when it says so. */
+export function refusalReason(error: unknown): string | undefined {
+  return asOptionalString(asRecord(asRecord(error).details).reason);
+}
 
 /**
  * An event admin sends the leader the review link again, to the address they were shown: it

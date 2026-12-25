@@ -11,7 +11,7 @@ What to fix and build next, from a review of the code and the docs on 2026-12-22
 
 ## Start here
 
-1. Tasks 7, 8 and 40: the bugs left.
+1. Tasks 7 and 40: the bugs left.
 2. Task 11: the backup leaves out most of the data.
 
 ## Bugs
@@ -19,7 +19,6 @@ What to fix and build next, from a review of the code and the docs on 2026-12-22
 | # | Problem | Size |
 | --- | --- | --- |
 | 7 | The "who initiated me" suggestions are always empty for members | S |
-| 8 | What the leader writes is not shown to anyone | S |
 | 40 | Renaming a room type loses the registrations already made for it | M |
 
 ### 7. "Who initiated me"
@@ -29,14 +28,6 @@ The rules rightly refuse that to members, so the suggestions never appear for th
 on the emulator.
 
 *Fix:* suggest from a small list that members may read, or drop the suggestions.
-
-### 8. The leader's comments
-
-The leader's page asks them to write how to do the interview, but only that page shows the
-comment: neither the person nor the event admins see it.
-
-*Fix:* show it in `/admin/events/:slug/registrations`, and put it in the email that tells the
-person about the interview.
 
 ### 40. Renaming a room type
 

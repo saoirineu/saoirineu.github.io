@@ -1,5 +1,5 @@
 import type { EventRegistrationRecord } from '../../lib/eventRegistrations';
-import { asOptionalString, asRecord } from '../../lib/firestoreData';
+import { refusalReason } from '../../lib/leaderReview';
 
 // Sending the leader the review link again, from an event's registrations page.
 
@@ -14,11 +14,6 @@ export function canSendLeaderLink(
     && !['approved', 'rejected', 'archived'].includes(registration.status)
     && registration.leaderApproval !== 'approved'
     && registration.leaderApproval !== 'rejected';
-}
-
-/** Why the function refused to send the link, when it says so. */
-function refusalReason(error: unknown): string | undefined {
-  return asOptionalString(asRecord(asRecord(error).details).reason);
 }
 
 /** The person named themselves as the leader: only a confirmation sends the link. */

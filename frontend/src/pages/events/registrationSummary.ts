@@ -25,6 +25,14 @@ export function registrationOutcome(
   return status === 'pending' || status === 'under-review' ? 'awaitingLeader' : null;
 }
 
+/** What the leader last wrote to the person about the interview they are waiting for. */
+export function interviewNote(
+  registration: Pick<EventRegistrationRecord, 'status' | 'leaderApproval' | 'paymentApproval' | 'leaderComments'>
+): string | undefined {
+  if (registrationOutcome(registration) !== 'interview') return undefined;
+  return registration.leaderComments?.filter(comment => comment.forPerson).pop()?.text;
+}
+
 export type SummaryRow = { label: string; value: string };
 
 /** What the person sent, ready to show; what they left empty is left out. */

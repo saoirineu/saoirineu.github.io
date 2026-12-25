@@ -38,7 +38,7 @@ import { useSiteLocale } from '../providers/useSiteLocale';
 import { useSystemRole } from '../providers/useSystemRole';
 import { registrationCopyByLocale, type RegistrationCopy } from './events/registrationCopy';
 import { ContributionCard, EventResourcesCard, OutcomeBanner } from './events/RegistrationParts';
-import { formatCurrency, localized, registrationOutcome } from './events/registrationSummary';
+import { formatCurrency, localized } from './events/registrationSummary';
 import { SentRegistration } from './events/SentRegistration';
 
 type DocumentState = { paymentProof: File | null; consentDocument: File | null };
@@ -440,7 +440,6 @@ export default function EventRegistrationPage() {
     useCompressedLabel: copy.fileApproveCompressed
   });
 
-  const outcome = existing ? registrationOutcome(existing) : null;
 
   return (
     <div className="space-y-6">
@@ -449,7 +448,7 @@ export default function EventRegistrationPage() {
         <p className="text-sm text-slate-600">{copy.loggedIntro}</p>
       </header>
 
-      {outcome ? <OutcomeBanner outcome={outcome} copy={copy} /> : null}
+      {existing ? <OutcomeBanner registration={existing} copy={copy} /> : null}
 
       <form
         className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.1fr),minmax(0,0.9fr)]"

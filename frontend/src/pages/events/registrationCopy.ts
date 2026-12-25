@@ -13,6 +13,8 @@ export type RegistrationCopy = {
   outcomeAwaitingPayment: string;
   outcomeFullyApproved: string;
   outcomeInterview: string;
+  /** Above what the leader wrote about the interview. */
+  interviewNoteTitle: string;
   outcomeRejected: string;
   personalTitle: string;
   firstName: string;
@@ -150,6 +152,7 @@ export const registrationCopyByLocale: Record<EventLocale, RegistrationCopy> = {
     outcomeAwaitingPayment: 'O dirigente aprovou a sua inscrição. Ela está agora aguardando a verificação do pagamento pela administração.',
     outcomeFullyApproved: 'A sua inscrição foi aprovada tanto pelo dirigente quanto pela administração e está confirmada.',
     outcomeInterview: 'A sua inscrição está em suspenso porque primeiro você precisa fazer a entrevista de conhecimento preliminar. Entre em contato com o centro de referência para fazer a entrevista.',
+    interviewNoteTitle: 'Indicações do dirigente para a entrevista',
     outcomeRejected: 'A sua inscrição foi rejeitada; para mais esclarecimentos procure o seu centro de referência.',
     personalTitle: 'Dados pessoais',
     firstName: 'Nome',
@@ -298,6 +301,7 @@ export const registrationCopyByLocale: Record<EventLocale, RegistrationCopy> = {
     outcomeAwaitingPayment: 'The reference church approved your registration. It is now awaiting payment verification by the administration.',
     outcomeFullyApproved: 'Your registration has been approved by both the reference church and the administration and is confirmed.',
     outcomeInterview: 'Your registration is on hold because you first need to have the preliminary introductory interview. Get in touch with your reference center to arrange the interview.',
+    interviewNoteTitle: 'Instructions from the leader for the interview',
     outcomeRejected: 'Your registration has been rejected; for further clarification please contact your reference center.',
     personalTitle: 'Personal details',
     firstName: 'First name',
@@ -446,6 +450,7 @@ export const registrationCopyByLocale: Record<EventLocale, RegistrationCopy> = {
     outcomeAwaitingPayment: 'El dirigente aprobó tu inscripción. Ahora está a la espera de la verificación del pago por parte de la administración.',
     outcomeFullyApproved: 'Tu inscripción ha sido aprobada tanto por el dirigente como por la administración y está confirmada.',
     outcomeInterview: 'Tu inscripción está en suspenso porque primero debes hacer la entrevista de conocimiento preliminar. Ponte en contacto con tu centro de referencia para hacer la entrevista.',
+    interviewNoteTitle: 'Indicaciones del dirigente para la entrevista',
     outcomeRejected: 'Tu inscripción ha sido rechazada; para más aclaraciones busca tu centro de referencia.',
     personalTitle: 'Datos personales',
     firstName: 'Nombre',
@@ -594,6 +599,7 @@ export const registrationCopyByLocale: Record<EventLocale, RegistrationCopy> = {
     outcomeAwaitingPayment: 'Il dirigente ha approvato la tua iscrizione. È ora in attesa della verifica del pagamento da parte dell\'amministrazione.',
     outcomeFullyApproved: 'La tua iscrizione è stata approvata sia dal dirigente sia dall\'amministrazione ed è confermata.',
     outcomeInterview: 'La tua iscrizione è in sospeso perché prima devi fare il colloquio conoscitivo preliminare. Entra in contatto col centro di riferimento per fare il colloquio.',
+    interviewNoteTitle: 'Indicazioni del dirigente per il colloquio',
     outcomeRejected: 'La tua iscrizione è stata rifiutata; per maggiori chiarimenti cerca il tuo centro di riferimento.',
     personalTitle: 'Dati personali',
     firstName: 'Nome',
