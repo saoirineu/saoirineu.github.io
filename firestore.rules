@@ -817,7 +817,10 @@ service cloud.firestore {
 
     // Item C (Phase 4a): generic events authored by eventadmins. Published events are public-readable.
     match /events/{eventId} {
-      allow read: if isEventAdmin() || (resource != null && resource.data.status == 'published');
+      allow read: if isEventAdmin()
+        || (resource != null && resource.data.status == 'published')
+        // Whoever registered still needs the event's page once registration closes.
+        || (isSignedIn() && resource != null && resource.data.status == 'closed');
       allow create, update, delete: if isEventAdmin();
 
       // Phase 4c: a signed-in user owns their own registration while it is pending; eventadmins manage all.

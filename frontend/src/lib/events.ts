@@ -313,8 +313,9 @@ export async function fetchEvents(): Promise<EventRecord[]> {
   return snapshot.docs.map(docSnap => mapEvent(docSnap.id, docSnap.data()));
 }
 
-export async function fetchPublishedEvents(): Promise<EventRecord[]> {
-  const snapshot = await getDocs(query(eventsRef, where('status', '==', 'published')));
+/** Members may list these two; drafts and archived events are for event admins. */
+export async function fetchEventsByStatus(status: 'published' | 'closed'): Promise<EventRecord[]> {
+  const snapshot = await getDocs(query(eventsRef, where('status', '==', status)));
   return snapshot.docs.map(docSnap => mapEvent(docSnap.id, docSnap.data()));
 }
 

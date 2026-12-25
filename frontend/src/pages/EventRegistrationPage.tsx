@@ -11,7 +11,6 @@ import {
   chargesWorksByMembership,
   eventRoom,
   fetchEvent,
-  type EventLocale,
   type EventMembership,
   type EventPricing,
   type EventRoom,
@@ -19,7 +18,6 @@ import {
   type MembershipRates
 } from '../lib/events';
 import {
-  calculateEventCautionDeposit,
   calculateEventContribution,
   createEventRegistration,
   eventRegistrationRequirements,
@@ -37,7 +35,10 @@ import { uploadAccept } from '../lib/uploads';
 import { useAuth } from '../providers/useAuth';
 import { useSiteLocale } from '../providers/useSiteLocale';
 import { useSystemRole } from '../providers/useSystemRole';
+import { ClosedRegistration } from './events/ClosedRegistration';
 import { registrationCopyByLocale, type RegistrationCopy } from './events/registrationCopy';
+import { ContributionCard, EventResourcesCard, OutcomeBanner } from './events/RegistrationParts';
+import { formatCurrency, localized, registrationOutcome } from './events/registrationSummary';
 
 type DocumentState = { paymentProof: File | null; consentDocument: File | null };
 
@@ -61,14 +62,6 @@ const initialValues: EventRegistrationFormValues = {
   capacityBucket: '',
   membership: ''
 };
-
-function formatCurrency(value: number) {
-  return new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(value);
-}
-
-function localized(text: Record<EventLocale, string>, locale: EventLocale) {
-  return text[locale] || text.en || text.pt || text.es || text.it || '';
-}
 
 function Field({ label, children }: { label: ReactNode; children: ReactNode }) {
   return (
@@ -171,7 +164,6 @@ export default function EventRegistrationPage() {
   const [removedDocs, setRemovedDocs] = useState<Set<string>>(new Set());
   const [submitError, setSubmitError] = useState('');
   const [successState, setSuccessState] = useState<{ registrationId: string; total: number } | null>(null);
-  const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [draftMessage, setDraftMessage] = useState('');
   const draftLoadedRef = useRef(false);
   const draftKey = `event-draft-${slug}`;
@@ -370,7 +362,11 @@ export default function EventRegistrationPage() {
 
   if (eventQuery.isLoading) return <div className="text-sm text-slate-600">…</div>;
   if (!event) return <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{copy.notFound}</div>;
-  if (event.status !== 'published') return <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">{copy.closed}</div>;
+  if (event.status !== 'published') {
+    if (existing) return <ClosedRegistration event={event} registration={existing} documentUrls={existingDocUrls} locale={locale} copy={copy} />;
+    if (registrationQuery.isLoading) return <div className="text-sm text-slate-600">…</div>;
+    return <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">{copy.closed}</div>;
+  }
 
   // Registration is gated to approved ICEFLU members. Members who already have a
   // registration keep access to view/update it. Wait for the profile to load
@@ -433,18 +429,7 @@ export default function EventRegistrationPage() {
     useCompressedLabel: copy.fileApproveCompressed
   });
 
-  const leaderOutcome = existing?.leaderApproval;
-  const paymentOutcome = existing?.paymentApproval;
-  const outcomeBanner = (() => {
-    if (!existing) return null;
-    // Fully approved: both the reference church and the administration signed off.
-    if (existing.status === 'approved') return { text: copy.outcomeFullyApproved, className: 'border-emerald-200 bg-emerald-50 text-emerald-900' };
-    if (leaderOutcome === 'rejected' || paymentOutcome === 'rejected') return { text: copy.outcomeRejected, className: 'border-rose-200 bg-rose-50 text-rose-900' };
-    if (leaderOutcome === 'approved-interview' || leaderOutcome === 'approved-psychologist') return { text: copy.outcomeInterview, className: 'border-amber-200 bg-amber-50 text-amber-900' };
-    // Leader approved; still awaiting the administration's payment verification.
-    if (leaderOutcome === 'approved') return { text: copy.outcomeAwaitingPayment, className: 'border-amber-200 bg-amber-50 text-amber-900' };
-    return null;
-  })();
+  const outcome = existing ? registrationOutcome(existing) : null;
 
   return (
     <div className="space-y-6">
@@ -453,12 +438,7 @@ export default function EventRegistrationPage() {
         <p className="text-sm text-slate-600">{copy.loggedIntro}</p>
       </header>
 
-      {outcomeBanner ? (
-        <div className={`rounded-2xl border px-4 py-3 text-sm leading-6 ${outcomeBanner.className}`}>
-          <div className="font-semibold">{copy.outcomeStatusTitle}</div>
-          <p className="mt-1">{outcomeBanner.text}</p>
-        </div>
-      ) : null}
+      {outcome ? <OutcomeBanner outcome={outcome} copy={copy} /> : null}
 
       <form
         className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.1fr),minmax(0,0.9fr)]"
@@ -588,21 +568,7 @@ export default function EventRegistrationPage() {
         </section>
 
         <aside className="space-y-6">
-          <section className="rounded-[28px] border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-            <h2 className="text-lg font-semibold text-slate-900">{copy.resourcesTitle}</h2>
-            <div className="mt-4 grid gap-2">
-              {event.resources?.programUrl ? (
-                <a className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-medium text-slate-700 transition hover:border-amber-300 hover:bg-amber-50" href={localized(event.resources.programUrl, locale)} target="_blank" rel="noreferrer">{copy.generalProgram}</a>
-              ) : null}
-              {event.resources?.directionsUrl ? (
-                <a className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-medium text-slate-700 transition hover:border-amber-300 hover:bg-amber-50" href={localized(event.resources.directionsUrl, locale)} target="_blank" rel="noreferrer">{copy.directions}</a>
-              ) : null}
-              <div className="flex items-center gap-2">
-                <button type="button" className="flex-1 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-left text-sm font-medium text-slate-700 transition hover:border-amber-300 hover:bg-amber-50" onClick={() => setIsPaymentModalOpen(true)}>{copy.paymentInfoButton}</button>
-                <InfoTooltip body={copy.paymentTooltip} title={copy.paymentInfoButton} />
-              </div>
-            </div>
-          </section>
+          <EventResourcesCard event={event} locale={locale} copy={copy} />
 
           <section className="rounded-[28px] border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
             <div className="flex items-center gap-2">
@@ -682,34 +648,7 @@ export default function EventRegistrationPage() {
             </div>
           </section>
 
-          <section className="rounded-[28px] border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-            <h2 className="text-lg font-semibold text-slate-900">{copy.contributionTitle}</h2>
-            <dl className="mt-4 grid gap-3 text-sm">
-              {[
-                [copy.nights, String(contribution!.nights)],
-                [contribution!.meals !== undefined ? copy.lodgingOnly : copy.lodging, formatCurrency(contribution!.lodging)],
-                ...(contribution!.meals !== undefined ? [[copy.meals, formatCurrency(contribution!.meals)]] : []),
-                [copy.spiritualWorks, formatCurrency(contribution!.spiritualWorks)],
-                [copy.extras, formatCurrency(contribution!.extras)]
-              ].map(([k, v]) => (
-                <div key={k} className="flex items-center justify-between rounded-2xl bg-slate-50 px-4 py-3">
-                  <dt className="text-slate-600">{k}</dt>
-                  <dd className="font-semibold text-slate-900">{v}</dd>
-                </div>
-              ))}
-              <div className="flex items-center justify-between rounded-2xl bg-slate-950 px-4 py-4 text-white">
-                <dt className="font-medium">{copy.total}</dt>
-                <dd className="text-xl font-semibold text-amber-300">{formatCurrency(contribution!.total)}</dd>
-              </div>
-              <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
-                <dt className="flex items-center gap-2 text-slate-600">
-                  <span>{copy.cautionDeposit} ({Math.round(event.cautionDepositRate * 100)}%)</span>
-                  <InfoTooltip compact body={copy.paymentTooltip} title={copy.cautionDeposit} />
-                </dt>
-                <dd className="font-semibold text-slate-900">{formatCurrency(calculateEventCautionDeposit(event, contribution!.total))}</dd>
-              </div>
-            </dl>
-          </section>
+          <ContributionCard event={event} contribution={contribution!} copy={copy} />
 
           <p className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs leading-5 text-slate-600">{copy.privacyConsent}</p>
           {draftMessage ? <p className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">{draftMessage}</p> : null}
@@ -727,26 +666,6 @@ export default function EventRegistrationPage() {
           <p className="text-center text-xs text-slate-500">{copy.contactInfo}</p>
         </aside>
       </form>
-
-      {isPaymentModalOpen ? (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/50 px-4 py-6" role="dialog" aria-modal="true" aria-label={copy.paymentInfoButton}>
-          <div className="flex min-h-full items-center justify-center">
-            <div className="w-full max-w-md rounded-[28px] bg-white p-6 shadow-2xl">
-              <div className="flex items-start justify-between gap-4">
-                <h2 className="text-xl font-semibold text-slate-900">{copy.paymentInfoButton}</h2>
-                <button type="button" onClick={() => setIsPaymentModalOpen(false)} className="rounded-full border border-slate-200 px-3 py-2 text-sm font-medium text-slate-600">{copy.close}</button>
-              </div>
-              <dl className="mt-5 grid gap-3 text-sm">
-                {event.payment.beneficiary ? <div className="rounded-2xl bg-slate-50 px-4 py-3"><dt className="text-xs font-medium text-slate-500">{copy.paymentBeneficiary}</dt><dd className="mt-1 font-semibold text-slate-900">{event.payment.beneficiary}</dd></div> : null}
-                {event.payment.causale ? <div className="rounded-2xl bg-slate-50 px-4 py-3"><dt className="text-xs font-medium text-slate-500">{copy.paymentCausale}</dt><dd className="mt-1 font-semibold text-slate-900">{event.payment.causale}</dd></div> : null}
-                {event.payment.iban ? <div className="rounded-2xl bg-slate-50 px-4 py-3"><dt className="text-xs font-medium text-slate-500">IBAN</dt><dd className="mt-1 font-mono font-semibold tracking-wide text-slate-900">{event.payment.iban}</dd></div> : null}
-                {event.payment.swift ? <div className="rounded-2xl bg-slate-50 px-4 py-3"><dt className="text-xs font-medium text-slate-500">SWIFT</dt><dd className="mt-1 font-mono font-semibold tracking-wide text-slate-900">{event.payment.swift}</dd></div> : null}
-              </dl>
-              <p className="mt-4 text-xs leading-5 text-slate-500">{copy.paymentNote}</p>
-            </div>
-          </div>
-        </div>
-      ) : null}
     </div>
   );
 }

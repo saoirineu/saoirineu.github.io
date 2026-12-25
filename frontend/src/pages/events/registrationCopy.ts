@@ -3,8 +3,11 @@ import type { EventRegistrationValidationError } from '../../lib/eventRegistrati
 
 export type RegistrationCopy = {
   loggedIntro: string;
+  /** Instead of loggedIntro, once the event is closed. */
+  closedIntro: string;
   outcomeStatusTitle: string;
   outcomeApproved: string;
+  outcomeAwaitingLeader: string;
   outcomeAwaitingPayment: string;
   outcomeFullyApproved: string;
   outcomeInterview: string;
@@ -137,8 +140,10 @@ export type RegistrationCopy = {
 export const registrationCopyByLocale: Record<EventLocale, RegistrationCopy> = {
   pt: {
     loggedIntro: 'Preencha o formulário abaixo e envie a inscrição quando estiver completa.',
+    closedIntro: 'As inscrições para este evento estão encerradas. Esta é a inscrição que você enviou.',
     outcomeStatusTitle: 'Situação da sua inscrição',
     outcomeApproved: 'A sua inscrição foi aprovada.',
+    outcomeAwaitingLeader: 'A sua inscrição foi recebida e está aguardando a resposta do dirigente.',
     outcomeAwaitingPayment: 'O dirigente aprovou a sua inscrição. Ela está agora aguardando a verificação do pagamento pela administração.',
     outcomeFullyApproved: 'A sua inscrição foi aprovada tanto pelo dirigente quanto pela administração e está confirmada.',
     outcomeInterview: 'A sua inscrição está em suspenso porque primeiro você precisa fazer a entrevista de conhecimento preliminar. Entre em contato com o centro de referência para fazer a entrevista.',
@@ -282,8 +287,10 @@ export const registrationCopyByLocale: Record<EventLocale, RegistrationCopy> = {
   },
   en: {
     loggedIntro: 'Fill in the form below and submit the registration once it is complete.',
+    closedIntro: 'Registration for this event is closed. This is the registration you sent.',
     outcomeStatusTitle: 'Your registration status',
     outcomeApproved: 'Your registration has been approved.',
+    outcomeAwaitingLeader: 'Your registration has been received and is waiting for the answer of the reference church.',
     outcomeAwaitingPayment: 'The reference church approved your registration. It is now awaiting payment verification by the administration.',
     outcomeFullyApproved: 'Your registration has been approved by both the reference church and the administration and is confirmed.',
     outcomeInterview: 'Your registration is on hold because you first need to have the preliminary introductory interview. Get in touch with your reference center to arrange the interview.',
@@ -427,8 +434,10 @@ export const registrationCopyByLocale: Record<EventLocale, RegistrationCopy> = {
   },
   es: {
     loggedIntro: 'Complete el formulario y envíe la inscripción cuando esté completa.',
+    closedIntro: 'Las inscripciones a este evento están cerradas. Esta es la inscripción que enviaste.',
     outcomeStatusTitle: 'Situación de tu inscripción',
     outcomeApproved: 'Tu inscripción ha sido aprobada.',
+    outcomeAwaitingLeader: 'Tu inscripción ha sido recibida y está a la espera de la respuesta del dirigente.',
     outcomeAwaitingPayment: 'El dirigente aprobó tu inscripción. Ahora está a la espera de la verificación del pago por parte de la administración.',
     outcomeFullyApproved: 'Tu inscripción ha sido aprobada tanto por el dirigente como por la administración y está confirmada.',
     outcomeInterview: 'Tu inscripción está en suspenso porque primero debes hacer la entrevista de conocimiento preliminar. Ponte en contacto con tu centro de referencia para hacer la entrevista.',
@@ -572,8 +581,10 @@ export const registrationCopyByLocale: Record<EventLocale, RegistrationCopy> = {
   },
   it: {
     loggedIntro: "Compila il modulo qui sotto e invia l'iscrizione quando è completa.",
+    closedIntro: "Le iscrizioni a questo evento sono chiuse. Questa è l'iscrizione che hai inviato.",
     outcomeStatusTitle: 'Stato della tua iscrizione',
     outcomeApproved: 'La tua iscrizione è stata approvata.',
+    outcomeAwaitingLeader: 'La tua iscrizione è stata ricevuta ed è in attesa della risposta del dirigente.',
     outcomeAwaitingPayment: 'Il dirigente ha approvato la tua iscrizione. È ora in attesa della verifica del pagamento da parte dell\'amministrazione.',
     outcomeFullyApproved: 'La tua iscrizione è stata approvata sia dal dirigente sia dall\'amministrazione ed è confermata.',
     outcomeInterview: 'La tua iscrizione è in sospeso perché prima devi fare il colloquio conoscitivo preliminare. Entra in contatto col centro di riferimento per fare il colloquio.',

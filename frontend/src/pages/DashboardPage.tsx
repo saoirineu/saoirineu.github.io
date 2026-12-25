@@ -1,7 +1,8 @@
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 
-import { fetchPublishedEvents } from '../lib/events';
+import { fetchMyClosedEvents } from '../lib/eventRegistrations';
+import { fetchEventsByStatus, type EventRecord } from '../lib/events';
 import { hasRequiredRole } from '../lib/systemRole';
 import { ConsentCard } from './dashboard/ConsentCard';
 import { useDevMode } from '../providers/useDevMode';
@@ -33,6 +34,7 @@ const copyByLocale = {
       registrations: { title: 'Inscrições do encontro', desc: 'Acompanhe os inscritos e faça a triagem administrativa.' }
     },
     eventRegisterDesc: 'Inscreva-se e acompanhe este evento.',
+    eventClosedDesc: 'Inscrições encerradas. Veja a inscrição que você enviou.',
     portalAccess: {
       needsProfileTitle: 'Complete sua inscrição no ICEFLU',
       needsProfileDesc: 'Para liberar as funcionalidades do portal, atualize seu perfil e envie um documento de identidade.',
@@ -72,6 +74,7 @@ const copyByLocale = {
       registrations: { title: 'Meeting registrations', desc: 'Follow registrations and perform administrative triage.' }
     },
     eventRegisterDesc: 'Register and follow this event.',
+    eventClosedDesc: 'Registration closed. See the registration you sent.',
     portalAccess: {
       needsProfileTitle: 'Complete your ICEFLU registration',
       needsProfileDesc: 'To unlock the portal features, update your profile and upload an identity document.',
@@ -111,6 +114,7 @@ const copyByLocale = {
       registrations: { title: 'Inscripciones del encuentro', desc: 'Siga a los inscritos y haga la gestión administrativa.' }
     },
     eventRegisterDesc: 'Inscríbase y siga este evento.',
+    eventClosedDesc: 'Inscripciones cerradas. Vea la inscripción que envió.',
     portalAccess: {
       needsProfileTitle: 'Complete su inscripción en ICEFLU',
       needsProfileDesc: 'Para desbloquear las funciones del portal, actualice su perfil y suba un documento de identidad.',
@@ -150,6 +154,7 @@ const copyByLocale = {
       registrations: { title: 'Iscrizioni all\'incontro', desc: 'Segui gli iscritti e svolgi la gestione amministrativa.' }
     },
     eventRegisterDesc: 'Iscriviti e segui questo evento.',
+    eventClosedDesc: 'Iscrizioni chiuse. Vedi l\'iscrizione che hai inviato.',
     portalAccess: {
       needsProfileTitle: 'Completa la tua iscrizione a ICEFLU',
       needsProfileDesc: 'Per sbloccare le funzionalità del portale, aggiorna il profilo e carica un documento di identità.',
@@ -185,14 +190,23 @@ export function DashboardPage() {
 
   const publishedEventsQuery = useQuery({
     queryKey: ['publishedEvents'],
-    queryFn: fetchPublishedEvents,
+    queryFn: () => fetchEventsByStatus('published'),
     enabled: approvalStatus === 'approved'
   });
-  const eventCards = (publishedEventsQuery.data ?? []).map(event => ({
+  const closedEventsQuery = useQuery({
+    queryKey: ['myClosedEvents', profile?.uid],
+    queryFn: () => fetchMyClosedEvents(profile!.uid),
+    enabled: approvalStatus === 'approved' && !!profile?.uid
+  });
+  const eventCard = (event: EventRecord, desc: string) => ({
     to: `/events/${event.slug}`,
     title: event.title[locale] || event.title.en || event.title.pt || event.slug,
-    desc: copy.eventRegisterDesc
-  }));
+    desc
+  });
+  const eventCards = [
+    ...(publishedEventsQuery.data ?? []).map(event => eventCard(event, copy.eventRegisterDesc)),
+    ...(closedEventsQuery.data ?? []).map(event => eventCard(event, copy.eventClosedDesc))
+  ];
 
   const portalAccessCard = approvalStatus === 'pending'
     ? { to: '/profile', title: copy.portalAccess.pendingTitle, desc: copy.portalAccess.pendingDesc }

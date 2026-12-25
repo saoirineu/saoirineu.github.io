@@ -20,6 +20,7 @@ import {
   chargesWorksByMembership,
   EVENT_MEMBERSHIPS,
   eventRoom,
+  fetchEventsByStatus,
   membershipWorkRate,
   type EventMembership,
   type EventRecord
@@ -513,6 +514,13 @@ export async function fetchMyEventRegistration(eventId: string, userId: string) 
   const snapshot = await getDocs(query(registrationsRef(eventId), where('userId', '==', userId), limit(1)));
   if (snapshot.empty) return null;
   return mapEventRegistration(snapshot.docs[0].id, eventId, snapshot.docs[0].data());
+}
+
+/** The closed events this person registered for: their page still shows what they sent. */
+export async function fetchMyClosedEvents(userId: string): Promise<EventRecord[]> {
+  const closed = await fetchEventsByStatus('closed');
+  const mine = await Promise.all(closed.map(event => fetchMyEventRegistration(event.id, userId)));
+  return closed.filter((_, index) => mine[index]);
 }
 
 export async function fetchEventRegistrations(eventId: string) {

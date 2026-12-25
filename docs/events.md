@@ -17,7 +17,7 @@ The European Gathering has no code of its own: it is the event `encontro-europeu
 | Person | Where | What |
 | --- | --- | --- |
 | Event admin (`eventadmin`; `admin` and `superadmin` include it) | `/admin/events`, `/admin/events/:slug/registrations` | creates and publishes events, sees every registration, changes its status, approves or refuses the payment |
-| Member with an approved ICEFLU profile | Home, `/events/:slug` | registers, and corrects the registration while it is pending |
+| Member with an approved ICEFLU profile | Home, `/events/:slug` | registers, corrects the registration while it is pending, and finds it again once the event is closed |
 | Leader of the reference church | `/leader-review/:id`, from an emailed link, no account needed | approves, asks for an interview first, or refuses |
 | Administration mailbox | `/payment-review/:id`, from an emailed link, no account needed | checks the proof of payment and approves or refuses it |
 
@@ -27,8 +27,10 @@ One document, `events/{slug}`. The slug is the document id, so it is unique and 
 changed later. The page checks the form with `validateEventInput()` in
 [events.ts](../frontend/src/lib/events.ts).
 
-- **Status.** `draft`, `published`, `closed` or `archived`. Only event admins can open an event
-  that is not `published`. Home lists the published ones to approved members.
+- **Status.** `draft`, `published`, `closed` or `archived`. Home lists the published events to
+  approved members. A closed event takes no more registrations, but the people registered still
+  find it on Home: its page shows what they sent, where it stands, the programme, the directions
+  and the bank details. Only event admins can open a draft or an archived event.
 - **Places.** Either a total for the event (`capacityMode: 'total'`), or room types
   (`'rooms'`), each with its places, price per place and night, and whether meals and linen
   are included. A room type is counted in a document named after it, so the form refuses a
@@ -52,6 +54,9 @@ changed later. The page checks the form with `validateEventInput()` in
    `node scripts/recount-event-capacity.mjs --write`. The counters are recounted only when a
    registration changes (task 14). Do not rename a room type by then: the registrations made
    for it would no longer count (task 40).
+4. When registrations end, set it to `closed`. Approvals and refusals go on as before, but the
+   people registered can no longer correct anything or send another proof of payment: publish
+   the event again if someone has to. Archive it only when nobody needs its page any more.
 
 ## A registration, step by step
 
@@ -154,8 +159,8 @@ that consent stops counting. See [consents.ts](../frontend/src/lib/consents.ts).
 
 ## Other limits
 
-- **Closing an event hides it from the people registered** (task 5). They see "event not
-  found", because the rules let members read published events only.
+- **While an event is open, a registration already settled still shows the form** (task 41).
+  Saving it is refused, with a technical message.
 - **There are no opening and closing dates** for registrations. An event opens and closes by
   its status.
 - **One registration per person and event.** Opening the event's page again shows the
@@ -166,6 +171,8 @@ that consent stops counting. See [consents.ts](../frontend/src/lib/consents.ts).
 
 - Contribution, places and form checks: `eventRegistrations.test.ts`, `events.test.ts` and
   `pages/events/form.test.ts` in the frontend.
+- Where a registration stands, and what the page of a closed event shows:
+  `pages/events/registrationSummary.test.ts`.
 - The leader's decision, the links, the counters and what the review pages show:
   `functions/src/*.test.ts`.
 - A registration from the form to the final confirmation, through the real functions, with the

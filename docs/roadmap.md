@@ -11,27 +11,17 @@ What to fix and build next, from a review of the code and the docs on 2026-12-22
 
 ## Start here
 
-1. Task 5: what still gets in the way of an event. Closing it hides it from the people registered.
-2. Task 11: the backup leaves out most of the data.
-3. Task 16: the other security updates of the dependencies.
+1. Task 11: the backup leaves out most of the data.
+2. Task 16: the other security updates of the dependencies.
 
 ## Bugs
 
 | # | Problem | Size |
 | --- | --- | --- |
-| 5 | Closing an event hides it from the people registered | M |
 | 7 | The "who initiated me" suggestions are always empty for members | S |
 | 8 | What the leader writes is not shown to anyone | S |
 | 40 | Renaming a room type loses the registrations already made for it | M |
-
-### 5. Closing an event
-
-Only event admins can read an event that is not `published`. Once an event is `closed`, the
-people registered see "event not found" instead of their registration, in the weeks when they
-need it most. Reproduced on the emulator.
-
-*Fix:* let the rules serve `closed` events too, and have the page show the registration without
-the form. Until then, leave an event published until it is over.
+| 41 | An open event offers to change a registration already settled, then refuses | S |
 
 ### 7. "Who initiated me"
 
@@ -56,6 +46,14 @@ name are no longer counted, so the type looks free. Found by reading.
 
 *Fix:* give room types an id of their own. Until then, do not rename one that people have
 registered for.
+
+### 41. Changing a registration already settled
+
+While an event is open, its page shows the form even when the registration is no longer
+`pending`. The rules rightly refuse the change, and the person gets a technical message in
+English. Reproduced on the emulator.
+
+*Fix:* show what a closed event shows, which has no form, under a sentence of its own.
 
 ## Engineering
 

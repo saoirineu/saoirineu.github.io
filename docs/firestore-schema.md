@@ -316,7 +316,7 @@ Principios:
 | `churchManagers` | `admin` | `admin` e a propria conta |
 | `trabalhos`, `icefluDonations` | gestores da igreja e `admin`; ver [work-records.md](work-records.md#permissions) e [iceflu-donations.md](iceflu-donations.md#permissions) | os mesmos |
 | `sacrament*` | so `custodian`; os movimentos `work-*`, so o servidor | contas logadas |
-| `events` | `eventadmin` | todos, se `published`; `eventadmin`, sempre |
+| `events` | `eventadmin` | todos, se `published`; quem tem conta, se `closed`; `eventadmin`, sempre |
 | `registrations` | o dono enquanto `pending`; `eventadmin` | o dono, `eventadmin` |
 | `catalogs` | `admin` | contas logadas |
 | `settings` | `useradmin` | `useradmin` |

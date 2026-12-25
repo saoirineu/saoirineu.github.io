@@ -440,6 +440,53 @@ describe('guard — user document write scope', () => {
   });
 });
 
+describe('guard — who can open an event', () => {
+  beforeEach(async () => {
+    await testEnv.withSecurityRulesDisabled(async context => {
+      const events = collection(context.firestore(), 'events');
+      await Promise.all(['draft', 'closed', 'archived'].map(status => setDoc(doc(events, status), { status, slug: status })));
+    });
+  });
+
+  it('[guard] members open and list the published events and the closed ones', async () => {
+    const events = collection(as(ALICE), 'events');
+    await assertSucceeds(getDoc(doc(events, EVENT_ID)));
+    await assertSucceeds(getDoc(doc(events, 'closed')));
+    await assertSucceeds(getDocs(query(events, where('status', '==', 'published'))));
+    await assertSucceeds(getDocs(query(events, where('status', '==', 'closed'))));
+  });
+
+  it('[guard] drafts and archived events are for event admins', async () => {
+    const events = collection(as(ALICE), 'events');
+    await assertFails(getDoc(doc(events, 'draft')));
+    await assertFails(getDoc(doc(events, 'archived')));
+    await assertFails(getDocs(query(events, where('status', '==', 'draft'))));
+    await assertFails(getDocs(events));
+    await assertSucceeds(getDocs(collection(as(EVENTADMIN), 'events')));
+  });
+
+  it('[guard] without an account, only the published events can be read', async () => {
+    const events = collection(anon(), 'events');
+    await assertSucceeds(getDoc(doc(events, EVENT_ID)));
+    await assertFails(getDoc(doc(events, 'closed')));
+    await assertFails(getDocs(query(events, where('status', '==', 'closed'))));
+  });
+
+  it('[guard] only event admins change an event', async () => {
+    await assertFails(updateDoc(doc(as(ALICE), 'events', 'closed'), { status: 'published' }));
+    await assertSucceeds(updateDoc(doc(as(EVENTADMIN), 'events', EVENT_ID), { status: 'closed' }));
+  });
+
+  it('[guard] whoever registered still reads their registration once the event is closed, and nobody else does', async () => {
+    await testEnv.withSecurityRulesDisabled(context => updateDoc(doc(context.firestore(), 'events', EVENT_ID), { status: 'closed' }));
+    const mine = (who: typeof ALICE) =>
+      getDocs(query(collection(as(who), 'events', EVENT_ID, 'registrations'), where('userId', '==', who.uid)));
+    expect((await assertSucceeds(mine(ALICE))).size).toBe(1);
+    expect((await assertSucceeds(mine(BOB))).size).toBe(0);
+    await assertFails(getDoc(doc(as(BOB), 'events', EVENT_ID, 'registrations', REGISTRATION_ID)));
+  });
+});
+
 describe('guard — event registrations stay owner-scoped', () => {
   it('[guard] the owner can read their registration', async () => {
     await assertSucceeds(
