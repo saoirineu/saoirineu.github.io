@@ -15,7 +15,7 @@ import {
 } from '../../lib/profileCatalog';
 import type { ChurchInfo } from '../../lib/works';
 import { DateInput } from '../../components/DateInput';
-import { PROFILE_BIRTH_DATE_PICKER_START, avatarFallback, isValidOptionalEmail, requiredProfileTextFields, type ProfileFormFieldSetter, type ProfileFormState } from './form';
+import { PROFILE_BIRTH_DATE_PICKER_START, avatarFallback, initiatorSuggestions, isValidOptionalEmail, requiredProfileTextFields, type ProfileFormFieldSetter, type ProfileFormState } from './form';
 
 /** Shared classes for an input/select that is present but disabled (grayed). */
 const disabledFieldClass = 'bg-slate-100 text-slate-400 cursor-not-allowed';
@@ -1008,17 +1008,16 @@ export function ProfileInitiationSection({
   copy,
   form,
   churches,
-  initiatorNames = [],
   onRequestCreateChurch,
   setField
 }: BaseSectionProps & ChurchesProps & {
-  initiatorNames?: string[];
   onRequestCreateChurch: (onCreated: (churchId: string, churchName?: string) => void) => void;
 }) {
   // Unlike the reference church, the Fardamento church/center is not restricted
   // to Italian reference churches for Italian users.
   const selectedChurch = form.initiationChurchId ? churches?.find(church => church.id === form.initiationChurchId) : null;
   const initiatorListId = 'initiator-name-options';
+  const initiatorNames = initiatorSuggestions(churches, form.initiationChurchId);
 
   return (
     <div className="space-y-3 rounded-lg bg-slate-100 p-3">

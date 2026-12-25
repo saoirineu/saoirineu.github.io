@@ -4,6 +4,7 @@ import { isValidFiscalCode } from '../../lib/fiscalCode';
 import type { MemberRecord } from '../../lib/members';
 import { MAX_DOCTRINE_ROLES, resolveCitizenshipCodes } from '../../lib/profileCatalog';
 import type { PreferredCommunicationEmail, UserProfile } from '../../lib/users';
+import type { ChurchInfo } from '../../lib/works';
 
 export type ProfileFormState = {
   displayName: string;
@@ -528,4 +529,19 @@ export function buildUserPayload(user: User, form: ProfileFormState, opened: Pro
     observations: form.observations || undefined,
     ...emptiedFields(opened, form)
   };
+}
+
+/**
+ * Names to suggest for "who initiated me": the leaders in the churches list, which everyone may
+ * read, with the leader of the church chosen for the Fardamento first.
+ */
+export function initiatorSuggestions(
+  churches: readonly Pick<ChurchInfo, 'id' | 'leaderName'>[] | undefined,
+  initiationChurchId: string
+): string[] {
+  const leaders = (churches ?? [])
+    .map(({ id, leaderName }) => ({ name: leaderName?.trim() ?? '', isOfChurch: id === initiationChurchId }))
+    .filter(leader => leader.name)
+    .sort((a, b) => Number(b.isOfChurch) - Number(a.isOfChurch) || a.name.localeCompare(b.name));
+  return Array.from(new Set(leaders.map(leader => leader.name)));
 }

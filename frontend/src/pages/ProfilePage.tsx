@@ -5,7 +5,7 @@ import { Timestamp } from 'firebase/firestore';
 
 import { ensureItalianReferenceChurches, fetchChurches } from '../lib/works';
 import { fetchMembersByEmail, type MemberRecord } from '../lib/members';
-import { fetchUser, fetchApprovedSnapshots, fetchInitiatorNames, resolveUserDocumentUrl, uploadUserIdentityDocument, upsertUser } from '../lib/users';
+import { fetchUser, fetchApprovedSnapshots, resolveUserDocumentUrl, uploadUserIdentityDocument, upsertUser } from '../lib/users';
 import { uploadAccept } from '../lib/uploads';
 import { getFileUploadLabels } from '../lib/fileUploadLabels';
 import { FileUploadField } from '../components/FileUploadField';
@@ -135,13 +135,6 @@ export default function ProfilePage() {
     queryKey: ['approvedSnapshots', user?.uid],
     queryFn: () => fetchApprovedSnapshots(user!.uid),
     enabled: !!user,
-  });
-
-  const initiatorNamesQuery = useQuery({
-    queryKey: ['initiatorNames'],
-    queryFn: fetchInitiatorNames,
-    enabled: !!user && form.isInitiated,
-    staleTime: 5 * 60 * 1000,
   });
 
   const mutation = useMutation({
@@ -381,7 +374,6 @@ export default function ProfilePage() {
             copy={copy.sections}
             form={form}
             churches={churchesQuery.data}
-            initiatorNames={initiatorNamesQuery.data}
             onRequestCreateChurch={onCreated => setAddChurchModal({ onCreated })}
             setField={setField}
           />

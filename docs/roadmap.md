@@ -11,23 +11,14 @@ What to fix and build next, from a review of the code and the docs on 2026-12-22
 
 ## Start here
 
-1. Tasks 7 and 40: the bugs left.
+1. Task 40: the bug left.
 2. Task 11: the backup leaves out most of the data.
 
 ## Bugs
 
 | # | Problem | Size |
 | --- | --- | --- |
-| 7 | The "who initiated me" suggestions are always empty for members | S |
 | 40 | Renaming a room type loses the registrations already made for it | M |
-
-### 7. "Who initiated me"
-
-`fetchInitiatorNames()` ([users.ts](../frontend/src/lib/users.ts)) lists every user profile.
-The rules rightly refuse that to members, so the suggestions never appear for them. Reproduced
-on the emulator.
-
-*Fix:* suggest from a small list that members may read, or drop the suggestions.
 
 ### 40. Renaming a room type
 

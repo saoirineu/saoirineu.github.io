@@ -10,6 +10,7 @@ import {
   buildProfileFormFromProfile,
   buildUserPayload,
   initialProfileForm,
+  initiatorSuggestions,
   isProfileFormReadyForApproval,
   isValidOptionalEmail
 } from './form';
@@ -404,5 +405,29 @@ describe('profile form helpers', () => {
     const prefilled = applyAuthFallback(applyMemberPrefill({ ...initialProfileForm }, member), googleUser);
     expect(prefilled.fullName).toBe('FABBRI RENATO');
     expect(prefilled.mobile).toBe('333111');
+  });
+});
+
+describe('names suggested for who initiated me', () => {
+  const churches = [
+    { id: 'a', leaderName: 'Walter' },
+    { id: 'b', leaderName: ' Bruna ' },
+    { id: 'c' },
+    { id: 'd', leaderName: ' ' },
+    { id: 'e', leaderName: 'Walter' },
+    { id: 'f', leaderName: 'Élcio' }
+  ];
+
+  it('are the leaders in the churches list, once each and in order', () => {
+    expect(initiatorSuggestions(churches, '')).toEqual(['Bruna', 'Élcio', 'Walter']);
+  });
+
+  it('start with the leader of the chosen church, when it names one', () => {
+    expect(initiatorSuggestions(churches, 'e')).toEqual(['Walter', 'Bruna', 'Élcio']);
+    expect(initiatorSuggestions(churches, 'c')).toEqual(['Bruna', 'Élcio', 'Walter']);
+  });
+
+  it('are none until the churches have loaded', () => {
+    expect(initiatorSuggestions(undefined, 'a')).toEqual([]);
   });
 });
