@@ -23,12 +23,14 @@ function SummaryList({ title, rows }: { title: string; rows: SummaryRow[] }) {
 }
 
 /**
- * The page of a closed event for someone registered for it: what they sent and where it stands,
- * with the programme, the directions and the bank details. The contribution is the one saved.
+ * The event's page for someone who can no longer change their registration, because the event is
+ * closed or an event admin settled it: what they sent and where it stands, with the programme,
+ * the directions and the bank details. The contribution is the one saved.
  */
-export function ClosedRegistration({ event, registration, documentUrls, locale, copy }: {
+export function SentRegistration({ event, registration, intro, documentUrls, locale, copy }: {
   event: EventRecord;
   registration: EventRegistrationRecord;
+  intro: string;
   documentUrls: { paymentProof?: string; consentDocument?: string };
   locale: EventLocale;
   copy: RegistrationCopy;
@@ -44,7 +46,7 @@ export function ClosedRegistration({ event, registration, documentUrls, locale, 
     <div className="space-y-6">
       <header>
         <h1 className="text-2xl font-semibold text-slate-900">{localized(event.title, locale)}</h1>
-        <p className="text-sm text-slate-600">{copy.closedIntro}</p>
+        <p className="text-sm text-slate-600">{intro}</p>
       </header>
 
       {outcome ? <OutcomeBanner outcome={outcome} copy={copy} /> : null}

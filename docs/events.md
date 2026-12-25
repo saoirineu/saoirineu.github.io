@@ -58,6 +58,8 @@ changed later. The page checks the form with `validateEventInput()` in
    people registered can no longer correct anything or send another proof of payment: publish
    the event again if someone has to. Archive it only when nobody needs its page any more.
 
+The rules take a registration, or a correction of one, only while the event is `published`.
+
 ## A registration, step by step
 
 | Step | What happens | Where |
@@ -91,6 +93,10 @@ on, the leader opens their link again and presses "Approve" or "Reject".
 to `under-review`. `onRegistrationCapacityChange` recounts `events/{id}/capacity` from the
 registrations each time a status, an answer or a room type changes. No member can write those
 counters.
+
+The person can correct a registration only while it is `pending`. With any other status its page
+shows it without the form, as when the event is closed. To let them change something, set it back
+to `pending`.
 
 The form refuses a registration when the counter says the event, or the room type, is full. It
 is a check, not a reservation: two people taking the last place at the same moment can both
@@ -159,8 +165,6 @@ that consent stops counting. See [consents.ts](../frontend/src/lib/consents.ts).
 
 ## Other limits
 
-- **While an event is open, a registration already settled still shows the form** (task 41).
-  Saving it is refused, with a technical message.
 - **There are no opening and closing dates** for registrations. An event opens and closes by
   its status.
 - **One registration per person and event.** Opening the event's page again shows the
@@ -171,7 +175,7 @@ that consent stops counting. See [consents.ts](../frontend/src/lib/consents.ts).
 
 - Contribution, places and form checks: `eventRegistrations.test.ts`, `events.test.ts` and
   `pages/events/form.test.ts` in the frontend.
-- Where a registration stands, and what the page of a closed event shows:
+- Where a registration stands, and what its page shows without the form:
   `pages/events/registrationSummary.test.ts`.
 - The leader's decision, the links, the counters and what the review pages show:
   `functions/src/*.test.ts`.

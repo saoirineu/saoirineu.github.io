@@ -5,6 +5,8 @@ export type RegistrationCopy = {
   loggedIntro: string;
   /** Instead of loggedIntro, once the event is closed. */
   closedIntro: string;
+  /** Instead of loggedIntro, once an event admin has settled the registration. */
+  settledIntro: string;
   outcomeStatusTitle: string;
   outcomeApproved: string;
   outcomeAwaitingLeader: string;
@@ -141,6 +143,7 @@ export const registrationCopyByLocale: Record<EventLocale, RegistrationCopy> = {
   pt: {
     loggedIntro: 'Preencha o formulário abaixo e envie a inscrição quando estiver completa.',
     closedIntro: 'As inscrições para este evento estão encerradas. Esta é a inscrição que você enviou.',
+    settledIntro: 'Esta é a inscrição que você enviou. Ela não pode mais ser alterada aqui.',
     outcomeStatusTitle: 'Situação da sua inscrição',
     outcomeApproved: 'A sua inscrição foi aprovada.',
     outcomeAwaitingLeader: 'A sua inscrição foi recebida e está aguardando a resposta do dirigente.',
@@ -288,6 +291,7 @@ export const registrationCopyByLocale: Record<EventLocale, RegistrationCopy> = {
   en: {
     loggedIntro: 'Fill in the form below and submit the registration once it is complete.',
     closedIntro: 'Registration for this event is closed. This is the registration you sent.',
+    settledIntro: 'This is the registration you sent. It can no longer be changed here.',
     outcomeStatusTitle: 'Your registration status',
     outcomeApproved: 'Your registration has been approved.',
     outcomeAwaitingLeader: 'Your registration has been received and is waiting for the answer of the reference church.',
@@ -435,6 +439,7 @@ export const registrationCopyByLocale: Record<EventLocale, RegistrationCopy> = {
   es: {
     loggedIntro: 'Complete el formulario y envíe la inscripción cuando esté completa.',
     closedIntro: 'Las inscripciones a este evento están cerradas. Esta es la inscripción que enviaste.',
+    settledIntro: 'Esta es la inscripción que enviaste. Ya no se puede modificar aquí.',
     outcomeStatusTitle: 'Situación de tu inscripción',
     outcomeApproved: 'Tu inscripción ha sido aprobada.',
     outcomeAwaitingLeader: 'Tu inscripción ha sido recibida y está a la espera de la respuesta del dirigente.',
@@ -582,6 +587,7 @@ export const registrationCopyByLocale: Record<EventLocale, RegistrationCopy> = {
   it: {
     loggedIntro: "Compila il modulo qui sotto e invia l'iscrizione quando è completa.",
     closedIntro: "Le iscrizioni a questo evento sono chiuse. Questa è l'iscrizione che hai inviato.",
+    settledIntro: "Questa è l'iscrizione che hai inviato. Non può più essere modificata qui.",
     outcomeStatusTitle: 'Stato della tua iscrizione',
     outcomeApproved: 'La tua iscrizione è stata approvata.',
     outcomeAwaitingLeader: 'La tua iscrizione è stata ricevuta ed è in attesa della risposta del dirigente.',

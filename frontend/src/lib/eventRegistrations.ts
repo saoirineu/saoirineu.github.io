@@ -305,6 +305,14 @@ export function eventStatusBlocksCapacity(status: EventRegistrationStatus) {
   return capacityBlockingStatuses.includes(status);
 }
 
+/** Whether the form can send or correct a registration. The Firestore rules refuse anything else. */
+export function registrationIsEditable(
+  event: Pick<EventRecord, 'status'>,
+  registration: Pick<EventRegistrationRecord, 'status'> | null
+) {
+  return event.status === 'published' && (!registration || registration.status === 'pending');
+}
+
 function registrationsRef(eventId: string) {
   return collection(db, 'events', eventId, 'registrations');
 }

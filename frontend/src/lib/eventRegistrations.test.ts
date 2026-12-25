@@ -7,6 +7,7 @@ import {
   calculateEventContribution,
   calculateEventNightCount,
   eventCapacityBuckets,
+  registrationIsEditable,
   totalEventCapacity,
   totalEventSlotsAvailable,
   validateEventRegistration,
@@ -43,6 +44,23 @@ function gatheringEvent(overrides: Partial<EventRecord> = {}): EventRecord {
     ...overrides
   };
 }
+
+describe('sending or correcting a registration', () => {
+  it('needs a published event', () => {
+    expect(registrationIsEditable({ status: 'published' }, null)).toBe(true);
+    for (const status of ['draft', 'closed', 'archived'] as const) {
+      expect(registrationIsEditable({ status }, null)).toBe(false);
+      expect(registrationIsEditable({ status }, { status: 'pending' })).toBe(false);
+    }
+  });
+
+  it('ends once an event admin has settled the registration', () => {
+    expect(registrationIsEditable({ status: 'published' }, { status: 'pending' })).toBe(true);
+    for (const status of ['approved', 'under-review', 'payment-overdue', 'rejected', 'archived'] as const) {
+      expect(registrationIsEditable({ status: 'published' }, { status })).toBe(false);
+    }
+  });
+});
 
 describe('event contribution', () => {
   it('counts nights', () => {

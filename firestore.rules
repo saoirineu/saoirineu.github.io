@@ -823,14 +823,20 @@ service cloud.firestore {
         || (isSignedIn() && resource != null && resource.data.status == 'closed');
       allow create, update, delete: if isEventAdmin();
 
-      // Phase 4c: a signed-in user owns their own registration while it is pending; eventadmins manage all.
+      function isOpen() {
+        return get(/databases/$(database)/documents/events/$(eventId)).data.status == 'published';
+      }
+
+      // Phase 4c: a signed-in user owns their own registration while it is pending and the event
+      // is open; eventadmins manage all.
       match /registrations/{registrationId} {
         allow read: if isEventAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
         allow create: if isSignedIn()
+          && isOpen()
           && hasValidEventRegistrationCreatePayload(eventId);
         // The owner's edit is checked first: a full registration's validation comes close to
         // the 1000 expressions a request may evaluate, with no room left for the role check.
-        allow update: if (isSignedIn() && hasValidEventRegistrationOwnerUpdate())
+        allow update: if (isSignedIn() && isOpen() && hasValidEventRegistrationOwnerUpdate())
           || (isEventAdmin() && hasValidRegistrationStatus());
         allow delete: if isEventAdmin()
           || (isSignedIn() && resource.data.userId == request.auth.uid && resource.data.status == 'pending');

@@ -11,7 +11,7 @@ What to fix and build next, from a review of the code and the docs on 2026-12-22
 
 ## Start here
 
-1. Tasks 7, 8, 40 and 41: the bugs left.
+1. Tasks 7, 8 and 40: the bugs left.
 2. Task 11: the backup leaves out most of the data.
 
 ## Bugs
@@ -21,7 +21,6 @@ What to fix and build next, from a review of the code and the docs on 2026-12-22
 | 7 | The "who initiated me" suggestions are always empty for members | S |
 | 8 | What the leader writes is not shown to anyone | S |
 | 40 | Renaming a room type loses the registrations already made for it | M |
-| 41 | An open event offers to change a registration already settled, then refuses | S |
 
 ### 7. "Who initiated me"
 
@@ -46,14 +45,6 @@ name are no longer counted, so the type looks free. Found by reading.
 
 *Fix:* give room types an id of their own. Until then, do not rename one that people have
 registered for.
-
-### 41. Changing a registration already settled
-
-While an event is open, its page shows the form even when the registration is no longer
-`pending`. The rules rightly refuse the change, and the person gets a technical message in
-English. Reproduced on the emulator.
-
-*Fix:* show what a closed event shows, which has no form, under a sentence of its own.
 
 ## Engineering
 

@@ -6,7 +6,7 @@ import { calculateEventCautionDeposit, type EventContributionBreakdown } from '.
 import type { RegistrationCopy } from './registrationCopy';
 import { formatCurrency, localized, type RegistrationOutcome } from './registrationSummary';
 
-// The parts an event's page shows both with the form and, once the event is closed, without it.
+// The parts an event's page shows both with the form and without it (SentRegistration).
 
 const good = 'border-emerald-200 bg-emerald-50 text-emerald-900';
 const waiting = 'border-amber-200 bg-amber-50 text-amber-900';

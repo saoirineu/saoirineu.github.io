@@ -23,6 +23,7 @@ import {
   eventRegistrationRequirements,
   fetchEventCapacity,
   fetchMyEventRegistration,
+  registrationIsEditable,
   resolveEventDocumentUrl,
   totalEventCapacity,
   totalEventSlotsAvailable,
@@ -35,10 +36,10 @@ import { uploadAccept } from '../lib/uploads';
 import { useAuth } from '../providers/useAuth';
 import { useSiteLocale } from '../providers/useSiteLocale';
 import { useSystemRole } from '../providers/useSystemRole';
-import { ClosedRegistration } from './events/ClosedRegistration';
 import { registrationCopyByLocale, type RegistrationCopy } from './events/registrationCopy';
 import { ContributionCard, EventResourcesCard, OutcomeBanner } from './events/RegistrationParts';
 import { formatCurrency, localized, registrationOutcome } from './events/registrationSummary';
+import { SentRegistration } from './events/SentRegistration';
 
 type DocumentState = { paymentProof: File | null; consentDocument: File | null };
 
@@ -305,6 +306,15 @@ export default function EventRegistrationPage() {
       }, consentNeeded, requirements);
       if (validation) throw new Error(copy.errors[validation]);
 
+      // The page may have been open for a while. If the event has closed since, or the registration
+      // been settled, show that instead of sending what the rules would refuse.
+      const [currentEvent, current] = await Promise.all([fetchEvent(slug), fetchMyEventRegistration(slug, user!.uid)]);
+      if (!currentEvent || !registrationIsEditable(currentEvent, current)) {
+        queryClient.setQueryData(['event', slug], currentEvent);
+        queryClient.setQueryData(['myEventRegistration', slug, user?.uid], current);
+        return null;
+      }
+
       const input = {
         locale,
         firstName: values.firstName.trim(),
@@ -345,6 +355,7 @@ export default function EventRegistrationPage() {
       return { registrationId: ref.id, total: contribution!.total };
     },
     onSuccess: data => {
+      if (!data) return;
       if (typeof window !== 'undefined') window.localStorage.removeItem(draftKey);
       queryClient.invalidateQueries({ queryKey: ['myEventRegistration', slug, user?.uid] });
       queryClient.invalidateQueries({ queryKey: ['eventCapacity', slug] });
@@ -360,13 +371,13 @@ export default function EventRegistrationPage() {
       selectedWorks: current.selectedWorks.includes(id) ? current.selectedWorks.filter(w => w !== id) : [...current.selectedWorks, id]
     }));
 
-  if (eventQuery.isLoading) return <div className="text-sm text-slate-600">…</div>;
+  if (eventQuery.isLoading || registrationQuery.isLoading) return <div className="text-sm text-slate-600">…</div>;
   if (!event) return <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{copy.notFound}</div>;
-  if (event.status !== 'published') {
-    if (existing) return <ClosedRegistration event={event} registration={existing} documentUrls={existingDocUrls} locale={locale} copy={copy} />;
-    if (registrationQuery.isLoading) return <div className="text-sm text-slate-600">…</div>;
-    return <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">{copy.closed}</div>;
+  if (existing && !registrationIsEditable(event, existing)) {
+    const intro = event.status === 'published' ? copy.settledIntro : copy.closedIntro;
+    return <SentRegistration event={event} registration={existing} intro={intro} documentUrls={existingDocUrls} locale={locale} copy={copy} />;
   }
+  if (event.status !== 'published') return <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">{copy.closed}</div>;
 
   // Registration is gated to approved ICEFLU members. Members who already have a
   // registration keep access to view/update it. Wait for the profile to load

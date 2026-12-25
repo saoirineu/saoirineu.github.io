@@ -317,13 +317,14 @@ Principios:
 | `trabalhos`, `icefluDonations` | gestores da igreja e `admin`; ver [work-records.md](work-records.md#permissions) e [iceflu-donations.md](iceflu-donations.md#permissions) | os mesmos |
 | `sacrament*` | so `custodian`; os movimentos `work-*`, so o servidor | contas logadas |
 | `events` | `eventadmin` | todos, se `published`; quem tem conta, se `closed`; `eventadmin`, sempre |
-| `registrations` | o dono enquanto `pending`; `eventadmin` | o dono, `eventadmin` |
+| `registrations` | o dono enquanto `pending`, com o evento `published`; `eventadmin` | o dono, `eventadmin` |
 | `catalogs` | `admin` | contas logadas |
 | `settings` | `useradmin` | `useradmin` |
 | `mailQueue`, `mailEvents`, `mailThrottle` | so o servidor | so o servidor |
 
 Uma escrita pode avaliar no maximo 1000 expressoes. Os trabalhos chegam perto desse limite: ver
-[work-records.md](work-records.md), decisao 19, antes de acrescentar uma verificacao.
+[work-records.md](work-records.md), decisao 19, antes de acrescentar uma verificacao. As inscricoes
+tambem: corrigir uma com todos os campos deixa livres cerca de 60 (medido em 2026-12-25).
 
 ## Esbocos sem codigo
 Da primeira ideia do projeto. As regras existem, mas nenhuma pagina le ou grava estas colecoes

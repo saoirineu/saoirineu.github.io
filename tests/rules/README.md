@@ -26,8 +26,8 @@ Each test name carries a tag:
   `.fails`. The suite stays green and the debt stays visible.
 
 ```
-make test-rules     # 193 tests on 2026-12-25, all passing
-make test           # + functions (135, and 35 on the emulator) + frontend (341)
+make test-rules     # 194 tests on 2026-12-25, all passing
+make test           # + functions (135, and 35 on the emulator) + frontend (343)
 ```
 
 A red run means a real regression, so treat it as one.

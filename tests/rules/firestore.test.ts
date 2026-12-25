@@ -608,6 +608,29 @@ describe('guard — event registrations stay owner-scoped', () => {
     }));
   });
 
+  it('[guard] registrations are sent and corrected only while the event is published', async () => {
+    const setEvent = (status: string) =>
+      testEnv.withSecurityRulesDisabled(context => updateDoc(doc(context.firestore(), 'events', EVENT_ID), { status }));
+    const registrations = (who: typeof ALICE, eventId = EVENT_ID) => collection(as(who), 'events', eventId, 'registrations');
+    const send = (eventId = EVENT_ID) =>
+      setDoc(doc(registrations(BOB, eventId), 'reg-bob'), { ...registrationFixture({ userId: BOB.uid, eventId }), submittedAt: serverTimestamp() });
+    const correct = () => updateDoc(doc(registrations(ALICE), REGISTRATION_ID), { church: 'Céu do Mar' });
+
+    for (const status of ['draft', 'closed', 'archived']) {
+      await setEvent(status);
+      await assertFails(send());
+      await assertFails(correct());
+    }
+    await assertFails(send('no-such-event'));
+    // Approvals and refusals go on after the event is closed.
+    await assertSucceeds(updateDoc(doc(registrations(EVENTADMIN), REGISTRATION_ID), { status: 'under-review' }));
+    await assertSucceeds(updateDoc(doc(registrations(EVENTADMIN), REGISTRATION_ID), { status: 'pending' }));
+
+    await setEvent('published');
+    await assertSucceeds(send());
+    await assertSucceeds(correct());
+  });
+
   it('[guard] an eventadmin can still change the status of a fully filled registration', async () => {
     await testEnv.withSecurityRulesDisabled(async context => {
       await setDoc(doc(context.firestore(), 'events', EVENT_ID, 'registrations', 'reg-full'), { ...fullRegistration(), submittedAt: new Date() });
