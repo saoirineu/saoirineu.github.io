@@ -99,14 +99,14 @@ describe('events form helpers', () => {
       titleEn: 'Slovenia',
       capacityMode: 'rooms',
       rooms: [
-        { name: ' Doppia ', capacity: '10', pricePerPlace: '45,5', mealsIncluded: true, linenIncluded: false },
-        { name: 'Camerata', capacity: '20', pricePerPlace: '', mealsIncluded: false, linenIncluded: false }
+        { id: '', name: ' Doppia ', capacity: '10', pricePerPlace: '45,5', mealsIncluded: true, linenIncluded: false },
+        { id: 'Dormitorio', name: 'Camerata', capacity: '20', pricePerPlace: '', mealsIncluded: false, linenIncluded: false }
       ],
       works: [{ id: 'w1', labelEn: 'Work', labelPt: '', labelEs: '', labelIt: '', dateTime: '2026-09-25T19:00', category: '' }]
     });
     expect(input.rooms).toEqual([
-      { name: 'Doppia', capacity: 10, pricePerPlace: 45.5, mealsIncluded: true, linenIncluded: false },
-      { name: 'Camerata', capacity: 20, pricePerPlace: undefined, mealsIncluded: false, linenIncluded: false }
+      { id: 'Doppia', name: 'Doppia', capacity: 10, pricePerPlace: 45.5, mealsIncluded: true, linenIncluded: false },
+      { id: 'Dormitorio', name: 'Camerata', capacity: 20, pricePerPlace: undefined, mealsIncluded: false, linenIncluded: false }
     ]);
     // An empty price is refused, not taken as the hidden general rate.
     expect(validateEventInput(input)).toBe('pricing');
@@ -115,10 +115,10 @@ describe('events form helpers', () => {
     const legacy = prefillEventForm({
       ...input,
       id: 'old',
-      rooms: [{ name: 'Cedro', capacity: 6 }],
+      rooms: [{ id: 'Cedro', name: 'Cedro', capacity: 6 }],
       pricing: { ...input.pricing, lodgingNightRate: 70 }
     });
-    expect(legacy.rooms).toEqual([{ name: 'Cedro', capacity: '6', pricePerPlace: '70', mealsIncluded: false, linenIncluded: false }]);
+    expect(legacy.rooms).toEqual([{ id: 'Cedro', name: 'Cedro', capacity: '6', pricePerPlace: '70', mealsIncluded: false, linenIncluded: false }]);
   });
 
   it('builds contributions by membership, with each work\'s category', () => {

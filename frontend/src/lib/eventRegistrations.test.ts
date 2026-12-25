@@ -119,10 +119,11 @@ describe('event contribution by room type', () => {
     capacityMode: 'rooms',
     totalSlots: undefined,
     rooms: [
-      { name: 'Doppia', capacity: 10, pricePerPlace: 45, mealsIncluded: true, linenIncluded: true },
-      { name: 'Camerata', capacity: 20, pricePerPlace: 25, mealsIncluded: false, linenIncluded: false },
+      // Renamed since: registrations hold the id.
+      { id: 'Doppia', name: 'Matrimoniale', capacity: 10, pricePerPlace: 45, mealsIncluded: true, linenIncluded: true },
+      { id: 'Camerata', name: 'Camerata', capacity: 20, pricePerPlace: 25, mealsIncluded: false, linenIncluded: false },
       // Saved before room prices: the general lodging rate applies.
-      { name: 'Vecchia', capacity: 4 }
+      { id: 'Vecchia', name: 'Vecchia', capacity: 4 }
     ]
   });
   const stay = {
@@ -209,8 +210,8 @@ describe('event capacity', () => {
       capacityMode: 'rooms',
       totalSlots: undefined,
       rooms: [
-        { name: 'Cedro', capacity: 6 },
-        { name: 'Luce', capacity: 8 }
+        { id: 'Cedro', name: 'Cedro', capacity: 6 },
+        { id: 'Luce', name: 'Stanza della Luce', capacity: 8 }
       ]
     });
     expect(totalEventCapacity(event)).toBe(14);

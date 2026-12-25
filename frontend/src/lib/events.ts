@@ -28,6 +28,11 @@ export type EventStatus = 'draft' | 'published' | 'closed' | 'archived';
 // the types without meals, and extra linen is offered only with the types without linen.
 // Rooms saved before have no price (lodgingNightRate applies) and include neither.
 export type EventRoom = {
+  /**
+   * What the registrations and the counters hold, so that a type can be renamed: the name it was
+   * first saved with (newRoomId). A type saved before 2026-12-25 has none: its name stands in.
+   */
+  id: string;
   name: string;
   capacity: number;
   pricePerPlace?: number;
@@ -69,10 +74,10 @@ export function chargesWorksByMembership(event: Pick<EventInput, 'pricing'>): bo
   return event.pricing.worksMode === 'byMembership';
 }
 
-/** The room type a registration names, in 'rooms' capacity mode. */
-export function eventRoom(event: Pick<EventInput, 'capacityMode' | 'rooms'>, name: string | undefined): EventRoom | undefined {
-  if (event.capacityMode !== 'rooms' || !name) return undefined;
-  return (event.rooms ?? []).find(room => room.name === name);
+/** The room type with this id, in 'rooms' capacity mode. */
+export function eventRoom(event: Pick<EventInput, 'capacityMode' | 'rooms'>, id: string | undefined): EventRoom | undefined {
+  if (event.capacityMode !== 'rooms' || !id) return undefined;
+  return (event.rooms ?? []).find(room => room.id === id);
 }
 
 /** What one work costs a participant, with contributions by membership. */
@@ -138,15 +143,23 @@ export function slugify(value: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
-export type EventValidationError = 'title' | 'slug' | 'capacity' | 'roomName' | 'cautionDepositRate' | 'works' | 'workCategory' | 'pricing';
+export type EventValidationError = 'title' | 'slug' | 'capacity' | 'cautionDepositRate' | 'works' | 'workCategory' | 'pricing';
 
 /**
- * Whether a room type can carry this name. Its places are counted in a document named after
- * it, events/{id}/capacity/{name}, so Firestore's limits on document ids apply: with a "/"
- * nobody could register for the type. The rules allow a registration's type 120 characters.
+ * Whether this can be a room type's id. It also names the type's counter,
+ * events/{id}/capacity/{roomId}, so Firestore's limits on document ids apply; and the rules allow
+ * a registration's type 120 characters.
  */
-export function isUsableRoomName(name: string): boolean {
-  return !name.includes('/') && name !== '.' && name !== '..' && !/^__.*__$/.test(name) && name.length <= 120;
+export function isUsableRoomId(id: string): boolean {
+  return id !== '' && !id.includes('/') && id !== '.' && id !== '..' && !/^__.*__$/.test(id) && id.length <= 120;
+}
+
+/** The id of a room type saved for the first time: its name, or a slug of a name that cannot be one. */
+export function newRoomId(name: string, taken: readonly string[]): string {
+  const base = isUsableRoomId(name) ? name : slugify(name).slice(0, 110) || 'quarto';
+  let id = base;
+  for (let copy = 2; taken.includes(id); copy += 1) id = `${base.slice(0, 110)} ${copy}`;
+  return id;
 }
 
 function isRate(value: unknown) {
@@ -165,12 +178,10 @@ export function validateEventInput(input: EventInput): EventValidationError | nu
     !input.rooms
     || input.rooms.length === 0
     || input.rooms.some(room => !room.name.trim() || room.capacity <= 0)
-    // Each type is its own capacity bucket, named after it.
+    // People choose a type by its name.
     || new Set(input.rooms.map(room => room.name.trim())).size !== input.rooms.length
   ) {
     return 'capacity';
-  } else if (!input.rooms.every(room => isUsableRoomName(room.name.trim()))) {
-    return 'roomName';
   }
 
   if (input.cautionDepositRate < 0 || input.cautionDepositRate > 1) return 'cautionDepositRate';
@@ -259,8 +270,10 @@ function mapEvent(id: string, value: unknown): EventRecord {
     rooms: Array.isArray(data.rooms)
       ? data.rooms.map(room => {
           const roomData = asRecord(room);
+          const name = asOptionalString(roomData.name) ?? '';
           return {
-            name: asOptionalString(roomData.name) ?? '',
+            id: asOptionalString(roomData.id) || name,
+            name,
             capacity: asOptionalNumber(roomData.capacity) ?? 0,
             pricePerPlace: asOptionalNumber(roomData.pricePerPlace),
             mealsIncluded: asOptionalBoolean(roomData.mealsIncluded),

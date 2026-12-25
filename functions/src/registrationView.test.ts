@@ -32,7 +32,14 @@ test('only the three answers to the membership question pass', () => {
   assert.equal(registrationMembership(undefined), null);
 });
 
-test('the room is its name, and only an event with room types has one', () => {
+test('the room is named as the event names it now', () => {
+  const rooms = { capacityMode: 'rooms', rooms: [{ id: 'Doppia', name: 'Matrimoniale' }, { name: 'Tenda' }] };
+  assert.equal(registrationRoom(rooms, { capacityBucket: 'Doppia' }), 'Matrimoniale');
+  assert.equal(registrationRoom(rooms, { capacityBucket: 'Tenda' }), 'Tenda');
+  assert.equal(registrationRoom(rooms, { capacityBucket: 'Tolta' }), 'Tolta');
+});
+
+test('only an event with room types has a room', () => {
   assert.equal(registrationRoom({ capacityMode: 'rooms' }, { capacityBucket: ' Dormitorio ' }), 'Dormitorio');
   assert.equal(registrationRoom({ capacityMode: 'rooms' }, {}), null);
   assert.equal(registrationRoom({ capacityMode: 'total' }, { capacityBucket: 'total' }), null);

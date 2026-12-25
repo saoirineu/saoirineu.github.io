@@ -33,9 +33,11 @@ changed later. The page checks the form with `validateEventInput()` in
   and the bank details. Only event admins can open a draft or an archived event.
 - **Places.** Either a total for the event (`capacityMode: 'total'`), or room types
   (`'rooms'`), each with its places, price per place and night, and whether meals and linen
-  are included. A room type is counted in a document named after it, so the form refuses a
-  name with a slash ("Camera 3-4 posti" works, "Camera 3/4 posti" does not). An event saved
-  before 2026-12-23 may still have one: nobody can register for that type until it is renamed.
+  are included. A type can be renamed at any time: the registrations and the counters hold its
+  `id`, the name it was first saved with. Do not remove a type that people have registered for:
+  their places stop counting, and correcting the registration asks them for another type. An
+  event last saved before 2026-12-23 may have a type with a slash in its name, which nobody can
+  register for: open the event in the form and save it.
 - **Contribution for the works.** Either by how many works the person attends and whether they
   are a visitor, a fardado or an ICEFLU member (`worksMode: 'byCount'`), or a price per work
   that depends on its category (healing work or official calendar) and on the membership the
@@ -52,8 +54,7 @@ changed later. The page checks the form with `validateEventInput()` in
 2. Publish it, and file a trial registration with a test account and an address you can read.
 3. If you change the places or the room types after people have registered, run
    `node scripts/recount-event-capacity.mjs --write`. The counters are recounted only when a
-   registration changes (task 14). Do not rename a room type by then: the registrations made
-   for it would no longer count (task 40).
+   registration changes (task 14). Renaming a room type needs none of this.
 4. When registrations end, set it to `closed`. Approvals and refusals go on as before, but the
    people registered can no longer correct anything or send another proof of payment: publish
    the event again if someone has to. Archive it only when nobody needs its page any more.
@@ -181,7 +182,8 @@ that consent stops counting. See [consents.ts](../frontend/src/lib/consents.ts).
 ## Tests
 
 - Contribution, places and form checks: `eventRegistrations.test.ts`, `events.test.ts` and
-  `pages/events/form.test.ts` in the frontend.
+  `pages/events/form.test.ts` in the frontend; renamed, added and removed room types in
+  `pages/events/roomTypes.test.ts`.
 - Where a registration stands, and what its page shows without the form:
   `pages/events/registrationSummary.test.ts`.
 - The leader's decision, the links, the counters and what the review pages show:

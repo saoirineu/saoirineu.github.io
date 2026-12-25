@@ -7,6 +7,7 @@ import {
   deleteEventRegistration,
   fetchEventCapacity,
   fetchEventRegistrations,
+  registrationRoom,
   resolveEventDocumentUrl,
   totalEventCapacity,
   totalEventSlotsAvailable,
@@ -52,6 +53,10 @@ const membershipLabels: Record<EventMembership, string> = {
 
 function formatCurrency(value: number) {
   return new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(value);
+}
+
+function inParentheses(text: string | undefined) {
+  return text ? ` (${text})` : '';
 }
 
 function leaderBadge(registration: EventRegistrationRecord) {
@@ -206,7 +211,7 @@ export default function EventRegistrationsAdminPage() {
                 </p>
                 <p className="mt-1 text-sm text-slate-700">
                   {registration.attendanceMode}
-                  {event?.capacityMode === 'rooms' && registration.capacityBucket ? ` (${registration.capacityBucket})` : ''}
+                  {inParentheses(registrationRoom(event, registration))}
                   {registration.membership ? ` · ${membershipLabels[registration.membership]}` : ''}
                   {' · '}{registration.selectedWorks.length} trabalho(s) · {formatCurrency(registration.contribution.total)}
                 </p>

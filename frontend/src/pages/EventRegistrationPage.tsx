@@ -300,7 +300,8 @@ export default function EventRegistrationPage() {
       const keptPayment = !removedDocs.has('paymentProof') ? existing?.paymentProofPath : undefined;
       const keptConsent = !removedDocs.has('consentDocument') ? existing?.consentDocumentPath : undefined;
 
-      const validation = validateEventRegistration(values, documents, {
+      // A type since removed from the event is no choice: the person picks one again.
+      const validation = validateEventRegistration({ ...values, capacityBucket: room?.id ?? '' }, documents, {
         paymentProofPath: keptPayment,
         consentDocumentPath: keptConsent
       }, consentNeeded, requirements);
@@ -534,11 +535,11 @@ export default function EventRegistrationPage() {
                 <select className={inputClass} value={values.capacityBucket} onChange={e => setField('capacityBucket', e.target.value)}>
                   <option value="">{copy.selectRoom}</option>
                   {(event.rooms ?? []).map(option => {
-                    const left = capacity.find(row => row.id === option.name)?.available ?? option.capacity;
+                    const left = capacity.find(row => row.id === option.id)?.available ?? option.capacity;
                     // A registration keeps the place it holds, even in a type that is now full.
-                    const full = left <= 0 && existing?.capacityBucket !== option.name;
+                    const full = left <= 0 && existing?.capacityBucket !== option.id;
                     return (
-                      <option key={option.name} value={option.name} disabled={full}>
+                      <option key={option.id} value={option.id} disabled={full}>
                         {roomOptionLabel(option, copy, full ? copy.roomFull : copy.roomPlacesLeft(left))}
                       </option>
                     );

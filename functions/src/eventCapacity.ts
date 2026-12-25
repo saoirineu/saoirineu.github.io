@@ -43,16 +43,25 @@ export function holdsPlace(registration: CountedRegistration): boolean {
 }
 
 /**
- * Whether a counter can be kept in a document of this name. The event form refuses the names
- * that cannot; an event saved before 2026-12-23 may still have one, such as "Camera 3/4".
+ * Whether a counter can be kept in a document of this name. The ids the event form gives can; the
+ * name of a type saved before 2026-12-23, which stands in for its id, may not: "Camera 3/4".
  */
 function isDocumentId(name: string): boolean {
   return name !== '' && !name.includes('/') && name !== '.' && name !== '..' && !/^__.*__$/.test(name);
 }
 
 /**
+ * What identifies a room type, in its counter and in the registrations made for it. A type saved
+ * before 2026-12-25 has no id: its name stands in, as mapEvent() has it in the frontend.
+ */
+export function roomId(room: { id?: unknown; name?: unknown }): string {
+  if (typeof room.id === 'string' && room.id) return room.id;
+  return typeof room.name === 'string' ? room.name : '';
+}
+
+/**
  * Mirrors eventCapacityBuckets in the frontend: 'rooms' mode gives one bucket per
- * room name, anything else a single bucket called 'total'. A room type whose name cannot
+ * room type, anything else a single bucket called 'total'. A room type whose id cannot
  * hold a counter is left out, so that it does not stop the count of the others.
  */
 export function eventCapacityBuckets(event: Record<string, unknown> | undefined): CapacityBucket[] {
@@ -62,10 +71,9 @@ export function eventCapacityBuckets(event: Record<string, unknown> | undefined)
     const rooms = Array.isArray(event.rooms) ? event.rooms : [];
     return rooms
       .map(room => {
-        const entry = (room ?? {}) as { name?: unknown; capacity?: unknown };
-        const id = typeof entry.name === 'string' ? entry.name : '';
+        const entry = (room ?? {}) as { id?: unknown; name?: unknown; capacity?: unknown };
         const capacity = typeof entry.capacity === 'number' && entry.capacity >= 0 ? entry.capacity : 0;
-        return { id, capacity };
+        return { id: roomId(entry), capacity };
       })
       .filter(bucket => isDocumentId(bucket.id));
   }

@@ -44,7 +44,6 @@ const validationMessages: Record<string, string> = {
   title: 'Informe ao menos um título.',
   slug: 'Slug inválido (apenas minúsculas, números e hífens).',
   capacity: 'Configure a capacidade (vagas totais ou quartos válidos).',
-  roomName: 'Nome de tipo de quarto inválido: não use barra (escreva "3-4", não "3/4") e use até 120 caracteres.',
   cautionDepositRate: 'A caução deve estar entre 0% e 100%.',
   works: 'Adicione ao menos um trabalho (e exatamente um para evento único).',
   workCategory: 'Indique se cada trabalho é de cura ou do calendário oficial.',
@@ -222,7 +221,7 @@ export default function EventsAdminPage() {
                 <span className="text-sm font-medium text-slate-700">Tipos de quarto</span>
                 <button type="button" className="text-xs font-medium text-blue-700 underline" onClick={addRoom}>+ adicionar tipo de quarto</button>
               </div>
-              <p className="text-xs text-slate-500">O preço por vaga (por noite) de cada tipo substitui a hospedagem geral. Quem se inscreve com hospedagem escolhe o tipo de quarto.</p>
+              <p className="text-xs text-slate-500">O preço por vaga (por noite) de cada tipo substitui a hospedagem geral. Quem se inscreve com hospedagem escolhe o tipo de quarto. O nome pode mudar depois: as inscrições acompanham o tipo.</p>
               {form.rooms.length === 0 ? <p className="text-xs text-slate-500">Nenhum tipo de quarto. Adicione ao menos um.</p> : null}
               {form.rooms.map((room, index) => (
                 <div key={index} className="grid grid-cols-2 items-end gap-2 rounded-md border border-slate-200 bg-white p-2 sm:grid-cols-[minmax(0,1fr),6rem,8rem,auto,auto,auto]">

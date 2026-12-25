@@ -64,6 +64,21 @@ test('malformed events degrade to an empty or zero bucket rather than throwing',
   assert.deepEqual(eventCapacityBuckets({ capacityMode: 'rooms', rooms: [{ capacity: 3 }] }), []);
 });
 
+test('a room type is counted by its id, whatever its name becomes', () => {
+  const event = {
+    capacityMode: 'rooms',
+    rooms: [
+      { id: 'Aurora', name: 'Camera 1/2', capacity: 4 },
+      // Without an id of its own, the name stands in.
+      { name: 'Cedro', capacity: 2 },
+      { id: '', name: 'Luce', capacity: 1 }
+    ]
+  };
+  assert.deepEqual(eventCapacityBuckets(event).map(bucket => bucket.id), ['Aurora', 'Cedro', 'Luce']);
+  const rows = computeCapacityRows(eventCapacityBuckets(event), ['Aurora', 'Aurora', 'Cedro'].map(capacityBucket => ({ capacityBucket, status: 'pending' })));
+  assert.deepEqual(rows.map(row => row.reserved), [2, 1, 0]);
+});
+
 test('a room type whose name cannot be a document id does not stop the others', () => {
   const rooms = ['Camera 3/4 posti', '.', '..', '__camera__', 'Camera 3-4 posti'].map(name => ({ name, capacity: 4 }));
   assert.deepEqual(eventCapacityBuckets({ capacityMode: 'rooms', rooms }), [{ id: 'Camera 3-4 posti', capacity: 4 }]);

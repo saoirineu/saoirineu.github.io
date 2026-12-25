@@ -249,12 +249,13 @@ Eventos com inscricao. O funcionamento (etapas, emails, vagas, calculo do valor)
 [events.md](events.md). Fonte de verdade: `frontend/src/lib/events.ts`.
 - id do documento = slug (unico e fixo)
 - title: { pt, en, es, it }; slug; status: `draft` | `published` | `closed` | `archived`; kind: `single` | `multi`
-- capacityMode: `total` | `rooms`; totalSlots; rooms: [{ name, capacity, pricePerPlace?, mealsIncluded?, linenIncluded? }].
+- capacityMode: `total` | `rooms`; totalSlots; rooms: [{ id, name, capacity, pricePerPlace?, mealsIncluded?, linenIncluded? }].
   Desde 2026-12-14 cada tipo de quarto tem preco por vaga e por noite (substitui `lodgingNightRate`, exigido pelo
   formulario) e diz se inclui alimentacao e roupa de cama: `mealsNightRate` so se cobra nos tipos sem alimentacao
-  (e de quem vem so as refeicoes), o extra de roupa de cama so se oferece nos tipos sem ela. Nomes unicos,
-  **sem "/"** e com ate 120 caracteres (o formulario recusa os outros desde 2026-12-23): o nome e o id do documento
-  em `capacity`
+  (e de quem vem so as refeicoes), o extra de roupa de cama so se oferece nos tipos sem ela. Nomes unicos.
+  `id` (desde 2026-12-25): o nome com que o tipo foi salvo pela primeira vez, ou um slug dele se tiver "/"; nao muda
+  quando o tipo e renomeado. E o que as inscricoes guardam em `capacityBucket` e o id do documento em `capacity`. Num
+  evento salvo antes, sem `id`, vale o nome, e o formulario o grava no proximo salvamento
 - cautionDepositRate (0..1, padrao 0.30): a caucao e mostrada na pagina e nao e gravada na inscricao
 - payment: { beneficiary, iban, swift, causale }
 - works: [{ id, label{pt,en,es,it}, dateTime, category?: `cura|official` }]
@@ -272,7 +273,7 @@ Uma inscricao. Fonte de verdade: `frontend/src/lib/eventRegistrations.ts`.
   country, church, centerLeader, centerLeaderEmail, isInitiated, isIcefluMember, isNovice,
   attendanceMode (`lodging` | `meals` | `spiritual`), checkIn?, checkOut?, selectedWorks: string[], needsExtraLinen,
   membership?: `iceflu-italia` | `iceflu-foreign` | `none` (eventos `byMembership`; `isIcefluMember` segue a resposta),
-  capacityBucket? (`total`, ou no modo `rooms` o tipo de quarto; pode ser trocado enquanto `pending` desde 2026-12-19),
+  capacityBucket? (`total`, ou no modo `rooms` o `id` do tipo de quarto; pode ser trocado enquanto `pending` desde 2026-12-19),
   contribution: { nights, lodging, meals?, spiritualWorks, extras, total } (`meals` so no modo `rooms`; nos eventos
   por vagas totais a alimentacao fica dentro de `lodging`),
   identityDocument*/paymentProof*/consentDocument* (Name e Path; arquivos em `events/{eventId}/registrations/{id}/`)
@@ -290,7 +291,7 @@ Uma inscricao. Fonte de verdade: `frontend/src/lib/eventRegistrations.ts`.
 - paymentApproval?: `approved` | `rejected`, paymentApprovalRespondedAt?: pelo servidor (`paymentRespond`) ou por um `eventadmin`
 
 ### events/{eventId}/capacity/{bucket}
-Vagas por contador: `total`, ou um por tipo de quarto. Mantidos pela Cloud Function
+Vagas por contador: `total`, ou um por tipo de quarto (o `id` dele). Mantidos pela Cloud Function
 `onRegistrationCapacityChange`; quem se inscreve so le. Uma inscricao `pending` recusada (pelo dirigente ou no
 pagamento) nao ocupa vaga.
 - capacity, reserved, available, updatedAt

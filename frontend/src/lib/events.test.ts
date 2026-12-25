@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { slugify, validateEventInput, type EventInput } from './events';
+import { newRoomId, slugify, validateEventInput, type EventInput } from './events';
 
 function baseInput(overrides: Partial<EventInput> = {}): EventInput {
   return {
@@ -31,6 +31,27 @@ describe('slugify', () => {
   });
 });
 
+describe('newRoomId', () => {
+  it('is the name, so that it reads as the type even once the type is gone', () => {
+    for (const name of ['Camera 3-4 posti', 'Camera n. 3', 'Quarto duplo (com banheiro)', '_camera_']) expect(newRoomId(name, [])).toBe(name);
+  });
+
+  it('is one Firestore and the rules accept, whatever the name', () => {
+    expect(newRoomId('Camera 3/4 posti', [])).toBe('camera-3-4-posti');
+    expect(newRoomId('__camera__', [])).toBe('camera');
+    for (const name of ['/', '.', '..', '____']) expect(newRoomId(name, [])).toBe('quarto');
+    for (const name of ['x'.repeat(121), 'x/'.repeat(121)]) {
+      const taken = [newRoomId(name, [])];
+      expect(newRoomId(name, taken).length).toBeLessThanOrEqual(120);
+    }
+  });
+
+  it('never repeats one already taken', () => {
+    expect(newRoomId('Tenda', ['Tenda'])).toBe('Tenda 2');
+    expect(newRoomId('Tenda', ['Tenda', 'Tenda 2', ''])).toBe('Tenda 3');
+  });
+});
+
 describe('validateEventInput', () => {
   it('accepts a well-formed event', () => {
     expect(validateEventInput(baseInput())).toBeNull();
@@ -51,24 +72,16 @@ describe('validateEventInput', () => {
   it('validates room capacity', () => {
     expect(validateEventInput(baseInput({ capacityMode: 'rooms', totalSlots: undefined, rooms: [] }))).toBe('capacity');
     expect(
-      validateEventInput(baseInput({ capacityMode: 'rooms', totalSlots: undefined, rooms: [{ name: 'A', capacity: 6, pricePerPlace: 40 }] }))
+      validateEventInput(baseInput({ capacityMode: 'rooms', totalSlots: undefined, rooms: [{ id: 'A', name: 'A', capacity: 6, pricePerPlace: 40 }] }))
     ).toBeNull();
-    // Each type is its own capacity bucket, so names cannot repeat.
+    // People choose a type by its name, so names cannot repeat.
     expect(validateEventInput(baseInput({
-      capacityMode: 'rooms', totalSlots: undefined, rooms: [{ name: 'A', capacity: 6, pricePerPlace: 40 }, { name: 'A', capacity: 2, pricePerPlace: 30 }]
+      capacityMode: 'rooms', totalSlots: undefined, rooms: [{ id: 'A', name: 'A', capacity: 6, pricePerPlace: 40 }, { id: 'B', name: 'A', capacity: 2, pricePerPlace: 30 }]
     }))).toBe('capacity');
   });
 
-  it('refuses a room type name its places could not be counted under', () => {
-    const named = (name: string) => validateEventInput(baseInput({
-      capacityMode: 'rooms', totalSlots: undefined, rooms: [{ name: 'Tenda', capacity: 2, pricePerPlace: 10 }, { name, capacity: 6, pricePerPlace: 40 }]
-    }));
-    for (const name of ['Camera 3/4 posti', '/', '.', '..', '__camera__', 'x'.repeat(121)]) expect(named(name)).toBe('roomName');
-    for (const name of ['Camera 3-4 posti', 'Camera n. 3', 'Quarto duplo (com banheiro)', '_camera_', 'x'.repeat(120)]) expect(named(name)).toBeNull();
-  });
-
   it('needs a price per place for every room type (requester\'s note, 2026-12-14)', () => {
-    const rooms = (pricePerPlace?: number) => baseInput({ capacityMode: 'rooms', totalSlots: undefined, rooms: [{ name: 'A', capacity: 6, pricePerPlace }] });
+    const rooms = (pricePerPlace?: number) => baseInput({ capacityMode: 'rooms', totalSlots: undefined, rooms: [{ id: 'A', name: 'A', capacity: 6, pricePerPlace }] });
     expect(validateEventInput(rooms())).toBe('pricing');
     expect(validateEventInput(rooms(-1))).toBe('pricing');
     expect(validateEventInput(rooms(0))).toBeNull();

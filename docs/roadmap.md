@@ -11,22 +11,11 @@ What to fix and build next, from a review of the code and the docs on 2026-12-22
 
 ## Start here
 
-1. Task 40: the bug left.
-2. Task 11: the backup leaves out most of the data.
+Task 11: the backup leaves out most of the data.
 
 ## Bugs
 
-| # | Problem | Size |
-| --- | --- | --- |
-| 40 | Renaming a room type loses the registrations already made for it | M |
-
-### 40. Renaming a room type
-
-A registration remembers its room type by name. After a rename, the places taken under the old
-name are no longer counted, so the type looks free. Found by reading.
-
-*Fix:* give room types an id of their own. Until then, do not rename one that people have
-registered for.
+None known. The next free task number is 42.
 
 ## Engineering
 

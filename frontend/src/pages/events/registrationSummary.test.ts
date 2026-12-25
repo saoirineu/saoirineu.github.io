@@ -7,8 +7,9 @@ import { interviewNote, registrationOutcome, registrationSummary } from './regis
 
 const label = (text: string) => ({ pt: text, en: text, es: text, it: text });
 
-const event: Pick<EventRecord, 'capacityMode' | 'pricing' | 'works'> = {
+const event: Pick<EventRecord, 'capacityMode' | 'rooms' | 'pricing' | 'works'> = {
   capacityMode: 'rooms',
+  rooms: [{ id: 'Doppia', name: 'Camera doppia', capacity: 4 }],
   pricing: {
     lodgingNightRate: 0,
     mealsNightRate: 0,
@@ -39,7 +40,7 @@ const registration: EventRegistrationRecord = {
   attendanceMode: 'lodging',
   checkIn: '2026-09-25',
   checkOut: '2026-09-27',
-  capacityBucket: 'Camera doppia',
+  capacityBucket: 'Doppia',
   needsExtraLinen: true,
   selectedWorks: ['w1', 'w2', 'removed'],
   contribution: { nights: 2, lodging: 0, spiritualWorks: 0, extras: 0, total: 0 }

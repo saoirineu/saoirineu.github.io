@@ -1,6 +1,6 @@
 import { formatDateTime, formatIsoDate } from '../../lib/dateFormat';
 import { chargesWorksByMembership, type EventLocale, type EventMembership, type EventRecord, type LocalizedText } from '../../lib/events';
-import type { EventRegistrationRecord } from '../../lib/eventRegistrations';
+import { registrationRoom, type EventRegistrationRecord } from '../../lib/eventRegistrations';
 import type { RegistrationCopy } from './registrationCopy';
 
 export function formatCurrency(value: number) {
@@ -37,7 +37,7 @@ export type SummaryRow = { label: string; value: string };
 
 /** What the person sent, ready to show; what they left empty is left out. */
 export function registrationSummary(
-  event: Pick<EventRecord, 'capacityMode' | 'pricing' | 'works'>,
+  event: Pick<EventRecord, 'capacityMode' | 'rooms' | 'pricing' | 'works'>,
   registration: EventRegistrationRecord,
   copy: RegistrationCopy,
   locale: EventLocale
@@ -60,8 +60,7 @@ export function registrationSummary(
       [copy.attendanceMode, modes[registration.attendanceMode]],
       [copy.checkIn, formatIsoDate(registration.checkIn, locale)],
       [copy.checkOut, formatIsoDate(registration.checkOut, locale)],
-      // Without room types the counter is called 'total', which is no room.
-      [copy.room, event.capacityMode === 'rooms' ? registration.capacityBucket : undefined],
+      [copy.room, registrationRoom(event, registration)],
       [copy.priceTableExtraLinen, registration.needsExtraLinen ? copy.yes : undefined]
     ]),
     works: registration.selectedWorks.map(id => {

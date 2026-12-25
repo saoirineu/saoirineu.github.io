@@ -435,6 +435,16 @@ test('the review pages name the room type of an event that has them', async () =
   assert.deepEqual(await roomsShown('Tenda'), ['Tenda', 'Tenda', 'Tenda', 'Tenda']);
 });
 
+test('a renamed room type keeps the registrations made for it, and the review pages show the new name', async () => {
+  const rooms = (name: string) => db.doc(`events/${eventId}`).set({ title: { it: 'Lavori' }, capacityMode: 'rooms', rooms: [{ id: 'Tenda', name, capacity: 2 }] });
+  await rooms('Tenda');
+  await ref.parent.doc('earlier').set({ capacityBucket: 'Tenda', status: 'approved' });
+  await rooms('Tenda grande');
+  assert.deepEqual(await roomsShown('Tenda'), ['Tenda grande', 'Tenda grande', 'Tenda grande', 'Tenda grande']);
+  const counters = await db.collection(`events/${eventId}/capacity`).get();
+  assert.deepEqual(counters.docs.map(doc => [doc.id, doc.data().reserved, doc.data().available]), [['Tenda', 2, 0]]);
+});
+
 /** The places taken and free, as the registration form reads them. */
 async function places(): Promise<unknown[]> {
   const counter = (await db.doc(`events/${eventId}/capacity/total`).get()).data() ?? {};

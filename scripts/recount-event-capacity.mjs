@@ -16,7 +16,7 @@
 import { initializeApp, cert, applicationDefault } from 'firebase-admin/app';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 
-import { computeCapacityRows, eventCapacityBuckets } from '../functions/lib/eventCapacity.js';
+import { computeCapacityRows, eventCapacityBuckets, roomId } from '../functions/lib/eventCapacity.js';
 
 const PROJECT_ID = 'sao-irineu';
 const write = process.argv.includes('--write');
@@ -30,6 +30,12 @@ console.log(`${events.size} event(s)${write ? '' : ' — dry run, pass --write t
 
 for (const eventDoc of events.docs) {
   const buckets = eventCapacityBuckets(eventDoc.data());
+  // A counter goes by the type's id: show the name it has now too, where that differs.
+  const rooms = Array.isArray(eventDoc.data().rooms) ? eventDoc.data().rooms : [];
+  const label = id => {
+    const name = rooms.find(room => roomId(room) === id)?.name;
+    return name && name !== id ? `${id} (${name})` : id;
+  };
   const registrations = await db.collection(`events/${eventDoc.id}/registrations`).get();
   const rows = computeCapacityRows(buckets, registrations.docs.map(doc => doc.data()));
 
@@ -39,7 +45,7 @@ for (const eventDoc of events.docs) {
     const was = existing.exists ? existing.data() : null;
     const drift = !was || was.reserved !== row.reserved || was.capacity !== row.capacity;
     console.log(
-      `  ${row.id.padEnd(20)} capacity=${row.capacity} reserved=${row.reserved} available=${row.available}` +
+      `  ${label(row.id).padEnd(20)} capacity=${row.capacity} reserved=${row.reserved} available=${row.available}` +
       (drift ? `   <- was ${was ? `capacity=${was.capacity} reserved=${was.reserved}` : 'absent'}` : '   (unchanged)')
     );
     if (write && drift) {

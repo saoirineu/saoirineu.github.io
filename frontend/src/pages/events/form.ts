@@ -1,4 +1,6 @@
 import {
+  isUsableRoomId,
+  newRoomId,
   slugify,
   type CapacityMode,
   type EventConsentPolicy,
@@ -27,6 +29,8 @@ export type EventFormWork = {
 
 /** A room type: places, price per place and night, and what it includes (requester's note, 2026-12-14). */
 export type EventFormRoom = {
+  /** '' until the type is first saved. */
+  id: string;
   name: string;
   capacity: string;
   pricePerPlace: string;
@@ -34,7 +38,7 @@ export type EventFormRoom = {
   linenIncluded: boolean;
 };
 
-export const emptyEventFormRoom: EventFormRoom = { name: '', capacity: '', pricePerPlace: '', mealsIncluded: false, linenIncluded: false };
+export const emptyEventFormRoom: EventFormRoom = { id: '', name: '', capacity: '', pricePerPlace: '', mealsIncluded: false, linenIncluded: false };
 
 export type EventFormValues = {
   titlePt: string;
@@ -162,7 +166,21 @@ export function roomsWithout(rooms: readonly EventFormRoom[], included: 'mealsIn
   return rooms.filter(room => !room[included]).map(room => room.name.trim() || '—');
 }
 
+/**
+ * A saved type keeps its id whatever its name becomes; a new one gets its own. So does an old one
+ * whose name, standing in for the id, had a slash: nobody could register for it.
+ */
+function roomIds(rooms: readonly EventFormRoom[]): string[] {
+  const ids: string[] = [];
+  const saved = rooms.map(room => room.id);
+  for (const { id, name } of rooms) {
+    ids.push(isUsableRoomId(id) && !ids.includes(id) ? id : newRoomId(name.trim(), [...saved, ...ids]));
+  }
+  return ids;
+}
+
 export function buildEventInput(values: EventFormValues): EventInput {
+  const ids = roomIds(values.rooms);
   const slugSource = values.slug.trim() || values.titleEn || values.titlePt || values.titleEs || values.titleIt;
 
   return {
@@ -180,7 +198,8 @@ export function buildEventInput(values: EventFormValues): EventInput {
     // mode's stays saved, for an event that goes back to it.
     ...(values.capacityMode === 'rooms'
       ? {
-          rooms: values.rooms.map(room => ({
+          rooms: values.rooms.map((room, index) => ({
+            id: ids[index],
             name: room.name.trim(),
             capacity: toNumber(room.capacity),
             pricePerPlace: toOptionalRate(room.pricePerPlace),
@@ -244,6 +263,7 @@ export function prefillEventForm(record: EventRecord): EventFormValues {
     capacityMode: record.capacityMode,
     totalSlots: record.totalSlots != null ? String(record.totalSlots) : '',
     rooms: (record.rooms ?? []).map(room => ({
+      id: room.id,
       name: room.name,
       capacity: String(room.capacity),
       // A type saved before room prices charged the general lodging rate: start from it.

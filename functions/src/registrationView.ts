@@ -4,6 +4,8 @@
 // 2026-12-14), the chosen works by name rather than by id, and the event's title. Pure, so
 // it is testable without Firestore.
 
+import { roomId } from './eventCapacity';
+
 type Data = Record<string, unknown> | undefined;
 
 export type RegistrationMembership = 'iceflu-italia' | 'iceflu-foreign' | 'none';
@@ -24,12 +26,16 @@ export function registrationMembership(value: unknown): RegistrationMembership |
 }
 
 /**
- * The room type a registration holds a place in. An event that counts its places in one total
+ * The room type a registration holds a place in, by the name it has now; one the event no longer
+ * lists shows its id, which is the name it first had. An event that counts its places in one total
  * has none: its registrations carry the name of that counter, 'total'.
  */
 export function registrationRoom(event: Data, registration: Data): string | null {
-  if (asRecord(event).capacityMode !== 'rooms') return null;
-  return text(asRecord(registration).capacityBucket) || null;
+  const { capacityMode, rooms } = asRecord(event);
+  if (capacityMode !== 'rooms') return null;
+  const id = text(asRecord(registration).capacityBucket);
+  const room = (Array.isArray(rooms) ? rooms : []).map(asRecord).find(entry => roomId(entry) === id);
+  return text(room?.name) || id || null;
 }
 
 /**

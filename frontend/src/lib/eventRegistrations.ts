@@ -51,7 +51,7 @@ export type EventContributionInputs = {
   isInitiated: boolean;
   isIcefluMember: boolean;
   needsExtraLinen: boolean;
-  /** The room type, in 'rooms' capacity mode. */
+  /** The room type's id, in 'rooms' capacity mode. */
   capacityBucket?: string;
   /** With contributions by membership. */
   membership?: EventMembership | '';
@@ -129,10 +129,10 @@ export function calculateEventCautionDeposit(event: EventRecord, total: number):
 export type EventCapacityBucket = { id: string; capacity: number };
 export type EventCapacitySnapshotRow = EventCapacityBucket & { reserved: number; available: number };
 
-// 'total' mode → a single bucket id 'total'; 'rooms' mode → one bucket per room name.
+// 'total' mode → a single bucket id 'total'; 'rooms' mode → one bucket per room type, by its id.
 export function eventCapacityBuckets(event: EventRecord): EventCapacityBucket[] {
   if (event.capacityMode === 'rooms') {
-    return (event.rooms ?? []).map(room => ({ id: room.name, capacity: room.capacity }));
+    return (event.rooms ?? []).map(room => ({ id: room.id, capacity: room.capacity }));
   }
   return [{ id: 'total', capacity: event.totalSlots ?? 0 }];
 }
@@ -174,7 +174,7 @@ export type EventRegistrationFormValues = {
   checkOut: string;
   selectedWorks: string[];
   needsExtraLinen: boolean;
-  /** The room type, in 'rooms' capacity mode ('' until chosen). */
+  /** The room type's id, in 'rooms' capacity mode ('' until chosen). */
   capacityBucket: string;
   /** With contributions by membership ('' until chosen). */
   membership: EventMembership | '';
@@ -313,6 +313,18 @@ export function registrationIsEditable(
   registration: Pick<EventRegistrationRecord, 'status'> | null
 ) {
   return event.status === 'published' && (!registration || registration.status === 'pending');
+}
+
+/**
+ * The room type a registration is for, by the name it has now. One the event no longer lists
+ * shows its id, which is the name it first had. An event without room types has none.
+ */
+export function registrationRoom(
+  event: Pick<EventRecord, 'capacityMode' | 'rooms'>,
+  { capacityBucket }: Pick<EventRegistrationRecord, 'capacityBucket'>
+): string | undefined {
+  if (event.capacityMode !== 'rooms') return undefined;
+  return eventRoom(event, capacityBucket)?.name ?? capacityBucket;
 }
 
 function registrationsRef(eventId: string) {
