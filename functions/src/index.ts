@@ -16,6 +16,7 @@ import { computeCapacityRows, eventCapacityBuckets } from './eventCapacity';
 import { workExitChanges, workExitTransactions } from './workSacrament';
 import { buildTransferConfirmationMail, planTransferConfirmation, transferRecipient } from './transferMail';
 import { buildTreasurerRequestMail, planTreasurerRequest, TREASURER_EMAIL } from './treasurerMail';
+import { buildUserApprovalEmailBody } from './approvalNotice';
 import { eventName, eventTitles, namedEvent, registrationMembership, registrationRoom, selectedWorkLabels, subjectWithEvent } from './registrationView';
 import { describeSendError, type MailGuard } from './mailQueue';
 import { createMailQueue, type PortalMail, type QueueOutcome } from './mailQueueRuntime';
@@ -464,22 +465,6 @@ function buildVerificationEmailText(link: string): string {
   ].join('\n');
 }
 
-function buildUserApprovalEmailBody(args: { uid: string; data: FirebaseFirestore.DocumentData; reviewUrl: string }) {
-  const name = args.data.fullName ?? args.data.displayName ?? `${args.data.firstName ?? ''} ${args.data.surname ?? ''}`.trim() ?? '—';
-
-  return [
-    `A user profile is ready for administrative approval.`,
-    ``,
-    `Name: ${name || '—'}`,
-    `Email: ${args.data.email ?? '—'}`,
-    `UID: ${args.uid}`,
-    `Identity document: ${args.data.identityDocumentPrimaryName ?? 'uploaded'}`,
-    ``,
-    `Review this registration here:`,
-    args.reviewUrl,
-  ].join('\n');
-}
-
 function profileDisplayName(data: FirebaseFirestore.DocumentData): string {
   const composed = `${data.firstName ?? ''} ${data.surname ?? ''}`.trim();
   const name = data.fullName ?? data.displayName ?? composed;
@@ -686,7 +671,7 @@ export const onUserApprovalPending = onDocumentWritten(
       {
         to: recipients,
         subject: `ICEFLU portal user approval — ${after.email ?? event.params.uid}`,
-        text: buildUserApprovalEmailBody({ uid: event.params.uid, data: after, reviewUrl }),
+        text: buildUserApprovalEmailBody({ uid: event.params.uid, before, after, reviewUrl }),
       },
       {
         kind: 'approval-pending',

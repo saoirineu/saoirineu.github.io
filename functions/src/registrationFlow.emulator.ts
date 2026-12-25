@@ -1,6 +1,7 @@
-// A registration from the form to the final confirmation, through the real functions, against
-// the Firestore emulator. Every request the functions make is intercepted, so nothing is
-// emailed. Not part of `npm test` (it needs the emulator); from the repo root: make test-functions
+// A registration from the form to the final confirmation, and a member's profile sent back and
+// submitted again, through the real functions, against the Firestore emulator. Every request
+// the functions make is intercepted, so nothing is emailed. Not part of `npm test` (it needs
+// the emulator); from the repo root: make test-functions
 
 import assert from 'node:assert/strict';
 import { beforeEach, mock, test } from 'node:test';
@@ -14,6 +15,8 @@ import {
   onRegistrationBothApproved,
   onRegistrationCapacityChange,
   onRegistrationLeaderChange,
+  onUserApprovalDecision,
+  onUserApprovalPending,
   paymentRespond,
   paymentView,
   resendLeaderReviewCallable,
@@ -394,4 +397,38 @@ test('while email is down, sending a link again leaves one waiting, not several'
   assert.deepEqual(await resend('organizer'), { status: 'queued', email: LEADER });
   assert.deepEqual(await resend('organizer'), { status: 'queued', email: LEADER });
   assert.equal((await db.collection('mailQueue').where('status', '==', 'pending').get()).size, 1);
+});
+
+/** Saves these fields on Anna's profile and runs the triggers for that write. */
+async function saveProfile(fields: Record<string, unknown>) {
+  const profile = db.doc('users/anna');
+  const before = await profile.get();
+  await profile.update(fields);
+  const event = { id: `event-${(deliveries += 1)}`, params: { uid: profile.id }, data: { before, after: await profile.get() } };
+  await Promise.all([onUserApprovalPending.run(event as never), onUserApprovalDecision.run(event as never)]);
+}
+
+test('a profile submitted again after a revision request says so to the admins, with the note', async () => {
+  const submit = async (identityDocumentPrimaryName: string) => {
+    await saveProfile({ approvalStatus: 'pending', approvalSubmittedAt: Timestamp.now(), identityDocumentPrimaryName });
+    assert.equal(inbox.length, 1);
+    return inbox.splice(0)[0];
+  };
+
+  const first = await submit('first.jpg');
+  assert.ok(first.to.includes('info@santodaime.it'));
+  assert.ok(first.text.startsWith('A user profile is ready for administrative approval.\n'));
+
+  // As the review page saves a revision request: the note, then the status.
+  await saveProfile({ adminNote: 'The photo is too dark to read.' });
+  await saveProfile({ approvalStatus: 'needs-info' });
+  assert.deepEqual(newMail(), ['anna.account@example.com: Your ICEFLU membership needs revision — Portal Integração ICEFLU']);
+
+  const second = await submit('second.jpg');
+  assert.deepEqual([second.to, second.subject], [first.to, first.subject]);
+  assert.deepEqual(second.text.split('\n').slice(0, 2), [
+    'Submitted again after a revision request.',
+    'Note from the administration: The photo is too dark to read.'
+  ]);
+  assert.ok(second.text.includes('Identity document: second.jpg'));
 });

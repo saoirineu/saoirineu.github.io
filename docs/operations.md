@@ -31,7 +31,7 @@ tested alone is in the modules beside it. Triggers run in `europe-west1`, everyt
 
 | Function | Runs when | Does |
 | --- | --- | --- |
-| `onUserApprovalPending` | a member submits their profile | tells the notice recipients |
+| `onUserApprovalPending` | a member submits their profile | tells the notice recipients; when it was submitted before, says so, with the note of a revision request |
 | `onUserApprovalDecision` | a profile is approved or sent back | tells the member |
 | `onEventRegistration` | a registration is created | sends the leader the review link |
 | `onRegistrationLeaderChange` | the leader's address on a registration is corrected before anyone answered | sends the new address its own link |
