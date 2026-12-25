@@ -26,7 +26,7 @@ Each test name carries a tag:
   `.fails`. The suite stays green and the debt stays visible.
 
 ```
-make test-rules     # 186 tests on 2026-12-25, all passing
+make test-rules     # 188 tests on 2026-12-25, all passing
 make test           # + functions (133, and 34 on the emulator) + frontend (325)
 ```
 

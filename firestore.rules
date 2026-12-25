@@ -658,14 +658,14 @@ service cloud.firestore {
       allow create: if hasValidUserSystemRole() && hasValidUserSystemRoles() && hasValidUserApprovalStatus() && (
         (isSignedIn()
           && request.auth.uid == uid
-          && !request.resource.data.keys().hasAny(['systemRole', 'systemRoles', 'approvalApprovedAt', 'approvalApprovedBy'])
+          && !request.resource.data.keys().hasAny(['systemRole', 'systemRoles', 'approvalApprovedAt', 'approvalApprovedBy', 'adminNote'])
           && (!request.resource.data.keys().hasAny(['approvalStatus']) || request.resource.data.approvalStatus in ['needs-profile', 'pending']))
         || isSuperadmin()
       );
       allow update: if hasValidUserSystemRole() && hasValidUserSystemRoles() && hasValidUserApprovalStatus() && (
         (isSignedIn()
           && request.auth.uid == uid
-          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['systemRole', 'systemRoles', 'approvalApprovedAt', 'approvalApprovedBy'])
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['systemRole', 'systemRoles', 'approvalApprovedAt', 'approvalApprovedBy', 'adminNote'])
           && userSelfMayWriteApprovalStatus())
         || isSuperadmin()
         || (isUserAdmin() && (useradminMayWriteApprovalFields() || useradminMayWriteAdminNote()))

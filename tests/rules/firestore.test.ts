@@ -412,6 +412,29 @@ describe('guard — user document write scope', () => {
     );
   });
 
+  it('[guard] a member cannot write, change or remove the admin\'s note on their own profile', async () => {
+    const own = doc(as(ALICE), 'users', ALICE.uid);
+    await assertFails(updateDoc(own, { adminNote: 'Checked by phone' }));
+    await testEnv.withSecurityRulesDisabled(async context => {
+      await updateDoc(doc(context.firestore(), 'users', ALICE.uid), { adminNote: 'Send a clearer photo', approvalStatus: 'needs-info' });
+    });
+    await assertFails(updateDoc(own, { adminNote: 'Checked by phone' }));
+    await assertFails(updateDoc(own, { adminNote: deleteField() }));
+    // With the note in place, the rest of the profile is still theirs to correct and submit.
+    await assertSucceeds(updateDoc(own, { phone: '+39 000 1111111', approvalStatus: 'pending' }));
+
+    const signup = { uid: 'signup', email: 'signup@example.com' };
+    const created = doc(testEnv.authenticatedContext(signup.uid, verified(signup.email)).firestore(), 'users', signup.uid);
+    await assertFails(setDoc(created, { ...signup, adminNote: 'Checked by phone' }));
+    await assertSucceeds(setDoc(created, signup));
+  });
+
+  it('[guard] a useradmin can write the admin\'s note, but nothing else along with it', async () => {
+    const profile = doc(as(USERADMIN), 'users', ALICE.uid);
+    await assertSucceeds(updateDoc(profile, { adminNote: 'Send a clearer photo', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(profile, { adminNote: 'Send a clearer photo, please', phone: '+39 000 1111111' }));
+  });
+
   it('[guard] nobody can delete a user document from the client', async () => {
     await assertFails(deleteDoc(doc(as(SUPERADMIN), 'users', BOB.uid)));
   });

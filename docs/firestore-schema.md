@@ -52,7 +52,7 @@ Quem recebe o aviso de nova inscricao ICEFLU, alem dos dois enderecos fixos no c
 - uid (igual ao auth)
 - systemRole: `user` | `useradmin` | `eventadmin` | `custodian` | `admin` | `superadmin` (campo legado/primario para compatibilidade). `eventadmin` cria/gerencia eventos; `admin`/`superadmin` o herdam.
 - systemRoles: array de privilegios, ex.: `["useradmin", "custodian"]`; ausencia ou `["user"]` significa usuario comum
-- adminNote: o que o `useradmin` pede para corrigir, enviado no email de `needs-info` e repetido no aviso aos admins quando a pessoa envia o perfil de novo
+- adminNote: o que o `useradmin` pede para corrigir, enviado no email de `needs-info` e repetido no aviso aos admins quando a pessoa envia o perfil de novo; so `useradmin` e `superadmin` o escrevem
 - approvalStatus: `needs-profile` | `pending` | `approved` | `needs-info`
 - approvalSubmittedAt, approvalApprovedAt, approvalApprovedBy
 - displayName, email, email2, preferredCommunicationEmail (`login` | `secondary`), phone, mobile, avatarUrl
