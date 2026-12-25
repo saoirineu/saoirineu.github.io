@@ -11,11 +11,43 @@ What to fix and build next, from a review of the code and the docs on 2026-12-22
 
 ## Start here
 
-Task 11: the backup leaves out most of the data.
+1. Tasks 42 and 43: the two bugs left, both small.
+2. Task 11: the backup leaves out most of the data.
 
 ## Bugs
 
-None known. The next free task number is 42.
+| # | Problem | Size |
+| --- | --- | --- |
+| 42 | Nobody tells a person that their payment deadline has passed | S |
+| 43 | Pages show wrong information until the data has loaded | S |
+
+The next free task number is 44.
+
+### 42. A payment deadline that has passed
+
+An event admin can set a registration to "Prazo expirado" (`payment-overdue`), which frees its
+place. No email goes out, and the person's page does not say it either: if the leader had
+approved, it still reads "awaiting payment verification", and before the leader answers it shows
+no status at all. An `archived` registration has the same problem. Found by reading the code.
+
+*Fix:* `registrationOutcome()` in
+[registrationSummary.ts](../frontend/src/pages/events/registrationSummary.ts) should look at these
+two statuses before the leader's answer, with a text for each in the four languages. To decide:
+whether to email the person too, and what they should do next. They cannot send another proof of
+payment until an event admin sets the registration back to `pending`.
+
+### 43. Wrong information while loading
+
+- **Home** says "form not submitted" and invites the person to fill in their profile until the
+  profile has loaded, even if it was approved long ago. If loading fails, it stays that way.
+- **The room types** of an event show all their places as free until the counters have loaded, and
+  if they cannot be read. Nobody gets into a full type because of this: the places are checked
+  again when the form is sent.
+
+*Fix:* wait for the data, and say so when it cannot be read. `useSystemRole()` already returns
+`loading`, but [DashboardPage.tsx](../frontend/src/pages/DashboardPage.tsx) does not use it. In
+[EventRegistrationPage.tsx](../frontend/src/pages/EventRegistrationPage.tsx) the total capacity
+stands in for the missing counters.
 
 ## Engineering
 

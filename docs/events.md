@@ -38,6 +38,10 @@ changed later. The page checks the form with `validateEventInput()` in
   their places stop counting, and correcting the registration asks them for another type. An
   event last saved before 2026-12-23 may have a type with a slash in its name, which nobody can
   register for: open the event in the form and save it.
+- **A type renamed before 2026-12-25** lost the registrations made under its old name, and they
+  still do not count. If nobody has registered under the new name, remove the type, add it again
+  with the old name and the same places and prices, and run the recount below. It can then be
+  renamed safely.
 - **Contribution for the works.** Either by how many works the person attends and whether they
   are a visitor, a fardado or an ICEFLU member (`worksMode: 'byCount'`), or a price per work
   that depends on its category (healing work or official calendar) and on the membership the
@@ -97,7 +101,8 @@ on, the leader opens their link again and presses "Approve" or "Reject".
 
 `pending`, `under-review` and `approved` hold a place. `payment-overdue`, `rejected` and
 `archived` do not, nor does a `pending` registration that was refused: to keep its place, set it
-to `under-review`. `onRegistrationCapacityChange` recounts `events/{id}/capacity` from the
+to `under-review`. The person is not told when their registration becomes `payment-overdue` or
+`archived` (task 42). `onRegistrationCapacityChange` recounts `events/{id}/capacity` from the
 registrations each time a status, an answer or a room type changes. No member can write those
 counters.
 

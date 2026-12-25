@@ -92,7 +92,8 @@ Um registro por formulario assinado, valido para qualquer evento. Fonte de verda
   linhagem (vazia ou "ICEFLU" e `iceflu`, outra e `other`), em `churchCategory()` (`lib/icefluQuota.ts`) e
   `churchCategoryOf()` (rules). Criar: qualquer conta logada; editar e excluir: admins
 - linhagem? (campo `lineage`: "ICEFLU" para `iceflu`; o nome livre da outra linha para `other`; ausente para `approaching`)
-- leaderName?, leaderEmail?, churchEmail? (o perfil sugere os `leaderName` em "quem me fardou")
+- leaderName?, leaderEmail?, churchEmail? (o perfil sugere os `leaderName` em "quem me fardou";
+  a lista de centros do frontend nao os traz: enquanto um admin nao os preencher em Igrejas, nao ha sugestoes)
 - centros ICEFLU Italia catalogados no frontend e persistidos quando possivel: Casa Regina della Pace, Stella Azzurra, Casa Maria delle Rose, Luce di Misericordia, Estrela d'Oriente, Leone Bianco, Céu do Panda
 - observations?
 - createdAt, updatedAt
