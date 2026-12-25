@@ -110,6 +110,19 @@ subcollections. Events, registrations, members, donations, the Sacrament ledger,
 every uploaded file are **not** included (task 11 in [roadmap.md](roadmap.md)). The copies hold
 personal data: keep them off shared disks.
 
+Since 2026-12-25 the live database has delete protection. It cannot be deleted as a whole until
+someone turns that off
+(`firebase firestore:databases:update '(default)' --delete-protection DISABLED`). Single
+documents are not protected.
+
+## Updating dependencies
+
+Each of `frontend/`, `functions/`, `scripts/` and `tests/rules/` has its own lock file: run
+`npm audit` in all four. Some versions are held by `overrides` in `package.json`, so do not run
+a plain `npm audit fix` in `functions/` or `scripts/`: it would take other packages back to
+older versions. Update the packages the audit names (`npm update <package>`), then run
+`make test`. An update in `functions/` reaches the live functions only with a deploy.
+
 ## When something goes wrong
 
 - **An email did not arrive:** the panel in `/admin/users`, then
