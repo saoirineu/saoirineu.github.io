@@ -11,8 +11,7 @@ What to fix and build next, from a review of the code and the docs on 2026-12-22
 
 ## Start here
 
-1. Tasks 4 and 5: what still gets in the way of an event. A refused registration keeps its
-   place, and closing the event hides it from the people registered.
+1. Task 5: what still gets in the way of an event. Closing it hides it from the people registered.
 2. Task 11: the backup leaves out most of the data.
 3. Task 16: the other security updates of the dependencies.
 
@@ -20,18 +19,10 @@ What to fix and build next, from a review of the code and the docs on 2026-12-22
 
 | # | Problem | Size |
 | --- | --- | --- |
-| 4 | A refused registration keeps its place | S |
 | 5 | Closing an event hides it from the people registered | M |
 | 7 | The "who initiated me" suggestions are always empty for members | S |
 | 8 | What the leader writes is not shown to anyone | S |
 | 40 | Renaming a room type loses the registrations already made for it | M |
-
-### 4. A refused registration keeps its place
-
-A refusal by the leader or of the payment is recorded, but the status stays `pending`, which
-holds a place until an event admin changes it.
-
-*To decide:* should the leader's refusal set the status to `rejected` by itself?
 
 ### 5. Closing an event
 

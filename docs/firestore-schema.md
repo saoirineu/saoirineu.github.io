@@ -290,7 +290,8 @@ Uma inscricao. Fonte de verdade: `frontend/src/lib/eventRegistrations.ts`.
 
 ### events/{eventId}/capacity/{bucket}
 Vagas por contador: `total`, ou um por tipo de quarto. Mantidos pela Cloud Function
-`onRegistrationCapacityChange`; quem se inscreve so le.
+`onRegistrationCapacityChange`; quem se inscreve so le. Uma inscricao `pending` recusada (pelo dirigente ou no
+pagamento) nao ocupa vaga.
 - capacity, reserved, available, updatedAt
 
 ## Indices compostos

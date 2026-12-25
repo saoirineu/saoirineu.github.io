@@ -126,6 +126,7 @@ export default function EventRegistrationsAdminPage() {
       updateEventRegistrationPaymentApproval({ event: event!, ...args }),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ['eventRegistrations', slug] });
+      await qc.invalidateQueries({ queryKey: ['eventCapacity', slug] });
     }
   });
 

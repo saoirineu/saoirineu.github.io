@@ -390,6 +390,36 @@ test('the review pages name the room type of an event that has them', async () =
   assert.deepEqual(await roomsShown('Tenda'), ['Tenda', 'Tenda', 'Tenda', 'Tenda']);
 });
 
+/** The places taken and free, as the registration form reads them. */
+async function places(): Promise<unknown[]> {
+  const counter = (await db.doc(`events/${eventId}/capacity/total`).get()).data() ?? {};
+  return [counter.reserved, counter.available];
+}
+
+test('a refusal gives the place back, and an approval after it takes the place again', async () => {
+  await register({ capacityBucket: 'total' });
+  const leader = linkSentTo(LEADER);
+  assert.deepEqual(await places(), [1, 9]);
+
+  await answer(leader, { decision: 'rejected' });
+  assert.deepEqual(await places(), [0, 10]);
+  // Still pending: the leader may change their mind, and an event admin decides the status.
+  assert.equal((await registration()).status, 'pending');
+  await answer(leader, { decision: 'approved' });
+  assert.deepEqual(await places(), [1, 9]);
+
+  const payment = linkSentTo(PAYMENTS);
+  const checkPayment = async (decision: string) => {
+    await paymentRespond.run({ data: { ...payment, decision } } as never);
+    await settle();
+  };
+  await checkPayment('rejected');
+  assert.deepEqual(await places(), [0, 10]);
+  await checkPayment('approved');
+  assert.deepEqual(await places(), [1, 9]);
+  assert.equal((await registration()).status, 'approved');
+});
+
 test('while email is down, sending a link again leaves one waiting, not several', async () => {
   await register();
   newMail();

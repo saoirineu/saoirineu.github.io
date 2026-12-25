@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { computeCapacityRows, eventCapacityBuckets, statusBlocksCapacity } from './eventCapacity';
+import { computeCapacityRows, eventCapacityBuckets, holdsPlace, statusBlocksCapacity } from './eventCapacity';
 
 test('only statuses that hold a place block capacity', () => {
   for (const status of ['pending', 'under-review', 'approved']) {
@@ -9,6 +9,25 @@ test('only statuses that hold a place block capacity', () => {
   }
   for (const status of ['rejected', 'archived', 'payment-overdue', '', null, undefined, 7]) {
     assert.equal(statusBlocksCapacity(status), false, String(status));
+  }
+});
+
+test('a refusal gives back the place of a pending registration', () => {
+  const pending = { status: 'pending' };
+  assert.equal(holdsPlace(pending), true);
+  for (const answer of ['approved', 'approved-interview', 'approved-psychologist']) {
+    assert.equal(holdsPlace({ ...pending, leaderApproval: answer }), true, answer);
+  }
+  assert.equal(holdsPlace({ ...pending, leaderApproval: 'rejected' }), false);
+  assert.equal(holdsPlace({ ...pending, leaderApproval: 'approved', paymentApproval: 'rejected' }), false);
+  assert.equal(holdsPlace({ ...pending, leaderApproval: 'approved', paymentApproval: 'approved' }), true);
+});
+
+test('a status set by an event admin counts whatever was answered', () => {
+  const refused = { leaderApproval: 'rejected', paymentApproval: 'rejected' };
+  for (const status of ['approved', 'under-review']) assert.equal(holdsPlace({ ...refused, status }), true, status);
+  for (const status of ['rejected', 'archived', 'payment-overdue']) {
+    assert.equal(holdsPlace({ status, leaderApproval: 'approved', paymentApproval: 'approved' }), false, status);
   }
 });
 
@@ -57,6 +76,7 @@ test('reserved counts only blocking registrations in that bucket', () => {
       { capacityBucket: 'total', status: 'pending' },
       { capacityBucket: 'total', status: 'approved' },
       { capacityBucket: 'total', status: 'under-review' },
+      { capacityBucket: 'total', status: 'pending', leaderApproval: 'rejected' },
       { capacityBucket: 'total', status: 'rejected' },
       { capacityBucket: 'total', status: 'archived' }
     ]

@@ -7,7 +7,7 @@ from the form to the final confirmation, and what to watch for. Checked against 
 - Fields of each document: [firestore-schema.md](firestore-schema.md).
 - Why it was built this way: [the archived design record](archive/events-eventadmin-design.md).
 - Known problems and planned work: [roadmap.md](roadmap.md). The numbers below, such as
-  "task 4", refer to it.
+  "task 14", refer to it.
 
 The European Gathering has no code of its own: it is the event `encontro-europeu-2026`, and
 `/european-gathering` redirects to it.
@@ -69,8 +69,10 @@ The functions are in [functions/src/index.ts](../functions/src/index.ts). The le
 are worked out in [leaderDecision.ts](../functions/src/leaderDecision.ts), which has unit
 tests. It also accepts `approved-psychologist`, but the leader's page no longer offers it.
 
-**Where this breaks today:** a refusal does not free the place (task 4). The status stays
-`pending` until an event admin changes it.
+**After a refusal**, by the leader or of the payment, the place is free at once. The status stays
+`pending` until an event admin changes it, so the leader can still change their mind and the
+person can still send another proof of payment. An approval then takes the place again, even if
+the event has filled up in the meantime: the event admin settles it.
 
 **Registrations stopped before 2026-12-23.** Until then, the outcome of an interview did not
 count as the leader's answer, and the registration went no further. The registrations page
@@ -80,8 +82,10 @@ on, the leader opens their link again and presses "Approve" or "Reject".
 ### Status and places
 
 `pending`, `under-review` and `approved` hold a place. `payment-overdue`, `rejected` and
-`archived` do not. `onRegistrationCapacityChange` recounts `events/{id}/capacity` from the
-registrations each time a status or a room type changes. No member can write those counters.
+`archived` do not, nor does a `pending` registration that was refused: to keep its place, set it
+to `under-review`. `onRegistrationCapacityChange` recounts `events/{id}/capacity` from the
+registrations each time a status, an answer or a room type changes. No member can write those
+counters.
 
 The form refuses a registration when the counter says the event, or the room type, is full. It
 is a check, not a reservation: two people taking the last place at the same moment can both
@@ -165,7 +169,7 @@ that consent stops counting. See [consents.ts](../frontend/src/lib/consents.ts).
 - The leader's decision, the links, the counters and what the review pages show:
   `functions/src/*.test.ts`.
 - A registration from the form to the final confirmation, through the real functions, with the
-  interview, a corrected address and a link sent again:
+  interview, a refusal, a corrected address and a link sent again:
   [registrationFlow.emulator.ts](../functions/src/registrationFlow.emulator.ts)
   (`make test-functions`). Email is intercepted.
 - Who may read, write and upload what: [tests/rules](../tests/rules/README.md).

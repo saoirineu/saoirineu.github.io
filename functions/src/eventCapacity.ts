@@ -22,6 +22,26 @@ export function statusBlocksCapacity(status: unknown): boolean {
   return typeof status === 'string' && BLOCKING_STATUSES.includes(status);
 }
 
+/** What says whether a registration counts, and against which bucket. */
+export type CountedRegistration = {
+  capacityBucket?: unknown;
+  status?: unknown;
+  leaderApproval?: unknown;
+  paymentApproval?: unknown;
+};
+
+/**
+ * Whether a registration holds its place. While it is pending, a refusal by the leader or of
+ * the payment gives the place back, and an approval after it takes the place again: the leader
+ * can change their mind, and the person can send another proof of payment. The other statuses
+ * are an event admin's decision, so there the status alone counts.
+ */
+export function holdsPlace(registration: CountedRegistration): boolean {
+  if (!statusBlocksCapacity(registration.status)) return false;
+  return registration.status !== 'pending'
+    || (registration.leaderApproval !== 'rejected' && registration.paymentApproval !== 'rejected');
+}
+
 /**
  * Whether a counter can be kept in a document of this name. The event form refuses the names
  * that cannot; an event saved before 2026-12-23 may still have one, such as "Camera 3/4".
@@ -57,8 +77,8 @@ export function eventCapacityBuckets(event: Record<string, unknown> | undefined)
 /**
  * Recomputes every bucket from the registrations that exist.
  *
- * A registration counts against a bucket when its status still holds a place and
- * its capacityBucket names that bucket. Registrations naming no bucket, or one the
+ * A registration counts against a bucket when it still holds a place and its
+ * capacityBucket names that bucket. Registrations naming no bucket, or one the
  * event no longer defines, count against nothing — the same as the client did when
  * bucketFor() returned null.
  *
@@ -67,11 +87,11 @@ export function eventCapacityBuckets(event: Record<string, unknown> | undefined)
  */
 export function computeCapacityRows(
   buckets: readonly CapacityBucket[],
-  registrations: readonly { capacityBucket?: unknown; status?: unknown }[]
+  registrations: readonly CountedRegistration[]
 ): CapacityRow[] {
   const counts = new Map<string, number>();
   for (const registration of registrations) {
-    if (!statusBlocksCapacity(registration.status)) continue;
+    if (!holdsPlace(registration)) continue;
     const bucketId = registration.capacityBucket;
     if (typeof bucketId !== 'string' || bucketId === '') continue;
     counts.set(bucketId, (counts.get(bucketId) ?? 0) + 1);

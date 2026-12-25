@@ -12,7 +12,7 @@ import { signReviewToken, verifyReviewToken, type TokenVerdict } from './reviewT
 import { evaluateThrottle, type ThrottleState } from './mailThrottle';
 import { isSelfNominatedLeader } from './leaderReference';
 import { awaitsLeader, leaderChangedBeforeAnswer, leaderReviewGuard, normalizeLeaderAddress, sameLeader } from './leaderLink';
-import { computeCapacityRows, eventCapacityBuckets } from './eventCapacity';
+import { computeCapacityRows, eventCapacityBuckets, holdsPlace } from './eventCapacity';
 import { workExitChanges, workExitTransactions } from './workSacrament';
 import { buildTransferConfirmationMail, planTransferConfirmation, transferRecipient } from './transferMail';
 import { buildTreasurerRequestMail, planTreasurerRequest, TREASURER_EMAIL } from './treasurerMail';
@@ -709,7 +709,8 @@ export const onRegistrationCapacityChange = onDocumentWritten(
       before &&
       after &&
       before.status === after.status &&
-      before.capacityBucket === after.capacityBucket
+      before.capacityBucket === after.capacityBucket &&
+      holdsPlace(before) === holdsPlace(after)
     ) {
       return;
     }
@@ -721,13 +722,7 @@ export const onRegistrationCapacityChange = onDocumentWritten(
     if (!buckets.length) return;
 
     const registrations = await db.collection(`events/${eventId}/registrations`).get();
-    const rows = computeCapacityRows(
-      buckets,
-      registrations.docs.map(doc => {
-        const data = doc.data();
-        return { capacityBucket: data.capacityBucket, status: data.status };
-      })
-    );
+    const rows = computeCapacityRows(buckets, registrations.docs.map(doc => doc.data()));
 
     const batch = db.batch();
     for (const row of rows) {

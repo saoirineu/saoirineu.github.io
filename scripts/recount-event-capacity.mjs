@@ -31,10 +31,7 @@ console.log(`${events.size} event(s)${write ? '' : ' — dry run, pass --write t
 for (const eventDoc of events.docs) {
   const buckets = eventCapacityBuckets(eventDoc.data());
   const registrations = await db.collection(`events/${eventDoc.id}/registrations`).get();
-  const rows = computeCapacityRows(
-    buckets,
-    registrations.docs.map(doc => ({ capacityBucket: doc.data().capacityBucket, status: doc.data().status }))
-  );
+  const rows = computeCapacityRows(buckets, registrations.docs.map(doc => doc.data()));
 
   console.log(`${eventDoc.id}  (${registrations.size} registration(s))`);
   for (const row of rows) {
